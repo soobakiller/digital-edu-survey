@@ -1,0 +1,275 @@
+/**
+ * 스마트폰 교육 — 설문 결과·수업 기록을 구글 시트에 모으기 (여러 기기·선생님이 함께 쓰는 저장소)
+ *
+ * 사용법은 같은 폴더의 시트_연동_안내.md 를 보세요.
+ * 1) 아래 TOKEN 값을 아무도 모를 긴 문자로 바꾸고, 앱 설정에도 똑같이 넣습니다.
+ * 2) 배포 → 새 배포 → 유형: 웹 앱 / 실행 계정: 나 / 액세스: 모든 사용자
+ *
+ * 탭 구성
+ *  - 학생        : 한 분당 한 줄. 현재 주차·다음 수업에 할 것·마지막 방문 (인수인계용)
+ *  - 수업기록    : 수업 한 번당 한 줄. 메모·다음에 할 것은 시트에서 고쳐도 앱에 반영됨
+ *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
+ *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
+ */
+
+const TOKEN = '여기에-비밀값을-넣으세요';
+
+const SHEET_STUDENTS = '학생';
+const SHEET_SESSIONS = '수업기록';
+const SHEET_RAW = '응답 원본';
+const SHEET_SUMMARY = '한눈에 보기';
+const SHEET_WEEKS = '주차별 수업';
+
+const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
+const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차', '배운 내용', '교육코드', '결과', '메모', '다음에 할 것', '선생님', '기록시각'];
+const RESULT_LABELS = { ok: '✅ 혼자 해냄', helped: '🔸 도와드려서 해냄', retry: '❌ 다시 해야 함' };
+
+/* ---------- 앱 → 시트 ---------- */
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    if (data.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
+
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      if (data.action === 'upsertStudent') upsertStudent_(ss, data);
+      else if (data.action === 'addSession') addSession_(ss, data);
+      else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
+      else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
+    } finally {
+      lock.releaseLock();
+    }
+    return json_({ ok: true });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  }
+}
+
+/* ---------- 시트 → 앱 (연결 테스트, 기록 받아가기) ---------- */
+function doGet(e) {
+  const p = e.parameter || {};
+  if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss) });
+  return json_({ ok: true, sheet: ss.getName() });
+}
+
+/* ---------- 학생 ---------- */
+function upsertStudent_(ss, data) {
+  const s = data.student, sum = data.summary || {};
+  const sh = table_(ss, SHEET_STUDENTS, STUDENT_HEADERS, 2);
+  const row = [s.id, s.name, s.birthYear || '', s.consent ? '동의' : '미동의', day_(s.createdAt),
+    sum.currentWeek || '', sum.nextTodo || '', day_(sum.lastVisit), s.updatedAt || '', JSON.stringify(s)];
+  upsert_(sh, row);
+  if (data.surveyRow) upsertRaw_(ss, data.surveyRow);
+}
+
+function readStudents_(ss) {
+  const sh = ss.getSheetByName(SHEET_STUDENTS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, STUDENT_HEADERS.length).getDisplayValues()
+    .filter((r) => r[0] && r[9])
+    .map((r) => {
+      try {
+        const s = JSON.parse(r[9]);
+        // 시트에서 이름·태어난 해를 고쳤으면 그걸 따름
+        s.name = r[1] || s.name;
+        s.birthYear = r[2] || '';
+        return s;
+      } catch (err) { return null; }
+    })
+    .filter(Boolean);
+}
+
+/* ---------- 수업기록 ---------- */
+function addSession_(ss, data) {
+  const c = data.session, d = data.display || {};
+  const sh = table_(ss, SHEET_SESSIONS, SESSION_HEADERS, 3);
+  upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week + '주차', d.modules || '', (c.modules || []).join(','),
+    d.result || RESULT_LABELS[c.result] || c.result, c.memo || '', c.next || '', c.teacher || '', c.createdAt || '']);
+
+  // 학생 탭의 '현재 주차·다음 수업에 할 것·마지막 방문'도 같이 갱신
+  const st = ss.getSheetByName(SHEET_STUDENTS);
+  const at = st ? findRow_(st, c.studentId) : -1;
+  if (at > 0 && data.summary) {
+    st.getRange(at, 6, 1, 3).setValues([[text_(data.summary.currentWeek), text_(data.summary.nextTodo), text_(day_(data.summary.lastVisit))]]);
+  }
+}
+
+function readSessions_(ss) {
+  const sh = ss.getSheetByName(SHEET_SESSIONS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const byLabel = {};
+  Object.keys(RESULT_LABELS).forEach((k) => (byLabel[RESULT_LABELS[k]] = k));
+  return sh.getRange(2, 1, sh.getLastRow() - 1, SESSION_HEADERS.length).getDisplayValues()
+    .filter((r) => r[0] && r[1])
+    .map((r) => ({
+      id: r[0], studentId: r[1], date: r[3], week: parseInt(r[4], 10) || 1,
+      modules: r[6] ? r[6].split(',') : [], result: byLabel[r[7]] || r[7],
+      memo: r[8], next: r[9], teacher: r[10], createdAt: r[11],
+    }));
+}
+
+/* ---------- 응답 원본 + 요약 탭 ---------- */
+function upsertRaw_(ss, data) {
+  const raw = getOrCreate_(ss, SHEET_RAW);
+  if (raw.getLastRow() === 0) {
+    raw.appendRow(data.headers);
+    raw.getRange(1, 1, 1, data.headers.length).setFontWeight('bold').setBackground('#e9edf3');
+    raw.setFrozenRows(1);
+    raw.setFrozenColumns(2);
+  }
+  upsert_(raw, data.values);
+
+  // 요약 탭은 처음 한 번만 만들고, 이후에는 수식이 알아서 갱신됨
+  if (data.meta) {
+    PropertiesService.getScriptProperties().setProperty('meta', JSON.stringify(data.meta));
+    if (!ss.getSheetByName(SHEET_SUMMARY)) buildSummary_(ss, data.headers, data.meta);
+    if (!ss.getSheetByName(SHEET_WEEKS)) buildWeeks_(ss, data.headers, data.meta);
+  }
+}
+
+/* 요약 탭이 망가졌을 때 Apps Script 편집기에서 직접 실행 */
+function 요약탭_다시만들기() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const raw = ss.getSheetByName(SHEET_RAW);
+  const meta = JSON.parse(PropertiesService.getScriptProperties().getProperty('meta') || 'null');
+  if (!raw || !meta) throw new Error('먼저 설문을 한 번 이상 받아야 합니다.');
+  const headers = raw.getRange(1, 1, 1, raw.getLastColumn()).getValues()[0];
+  [SHEET_SUMMARY, SHEET_WEEKS].forEach((n) => { const s = ss.getSheetByName(n); if (s) ss.deleteSheet(s); });
+  buildSummary_(ss, headers, meta);
+  buildWeeks_(ss, headers, meta);
+}
+
+/* ---------- 한눈에 보기 ---------- */
+function buildSummary_(ss, headers, meta) {
+  const sh = ss.insertSheet(SHEET_SUMMARY);
+  const col = (name) => colRange_(headers, name);
+  const total = `COUNTA('${SHEET_RAW}'!A2:A)`;
+  const labels = meta.abilityLabels;            // 🟢 🟡 🔴 ⚪ ➖ 순서
+  const W = labels.length + 2;                  // 항목 이름 + 보기별 인원 + 배울 필요 비율
+  const pad = (arr) => arr.concat(Array(W - arr.length).fill(''));
+  const rows = [];
+
+  rows.push(pad(['스마트폰 교육 설문 요약']));
+  rows.push(pad(['총 응답 인원', `=${total}`]));
+  rows.push(pad([]));
+
+  rows.push(['지금 할 수 있는 것', ...labels, '배울 필요 비율 (🔴+⚪)']);
+  const redCol = columnLetter_(2 + labels.indexOf('🔴 못 함'));
+  const grayCol = columnLetter_(2 + labels.indexOf('⚪ 뭔지 모름'));
+  meta.abilityHeaders.forEach((h) => {
+    const r = col(h);
+    const n = rows.length + 1;
+    rows.push([h.replace(/^Q\d+\s*/, ''),
+      ...labels.map((l) => `=COUNTIF(${r},"${l}")`),
+      `=IFERROR((${redCol}${n}+${grayCol}${n})/${total},0)`]);
+  });
+  const abilityEnd = rows.length;
+  rows.push(pad([]));
+
+  rows.push(pad(['꼭 배우고 싶은 것 (Q2)', '고른 사람']));
+  const wantRange = col(meta.wantHeader);
+  meta.wantLabels.forEach((l) => rows.push(pad([l, `=COUNTIF(${wantRange},"*${l}*")`])));
+  rows.push(pad([]));
+
+  rows.push(pad(['요즘 곤란한 일 (Q3)', '고른 사람']));
+  const troubleRange = col(meta.troubleHeader);
+  meta.troubleLabels.forEach((l) => rows.push(pad([l, `=COUNTIF(${troubleRange},"*${l}*")`])));
+
+  sh.getRange(1, 1, rows.length, W).setValues(rows);
+  sh.getRange('A1').setFontSize(16).setFontWeight('bold');
+  sh.getRange('A2:B2').setFontWeight('bold');
+  sh.getRange(5, W, abilityEnd - 4, 1).setNumberFormat('0%');
+  rows.forEach((r, i) => {
+    if (/^(지금 할 수 있는 것|꼭 배우고 싶은 것|요즘 곤란한 일)/.test(r[0])) {
+      sh.getRange(i + 1, 1, 1, W).setFontWeight('bold').setBackground('#e9edf3');
+    }
+  });
+  const rule = SpreadsheetApp.newConditionalFormatRule()
+    .setGradientMaxpoint('#f4a99f').setGradientMinpoint('#ffffff')
+    .setRanges([sh.getRange(5, W, abilityEnd - 4, 1)]).build();
+  sh.setConditionalFormatRules([rule]);
+  sh.setColumnWidth(1, 300);
+  sh.setFrozenRows(2);
+}
+
+/* ---------- 주차별 수업 (그룹 편성용) ---------- */
+function buildWeeks_(ss, headers, meta) {
+  const sh = ss.insertSheet(SHEET_WEEKS);
+  const weekHeaders = meta.weekHeaders;              // 1주차 ~ 5주차
+  const rows = [['교육 내용 \\ 주차', ...weekHeaders, '합계']];
+  meta.moduleTitles.forEach((t, i) => {
+    const n = i + 2;
+    const cells = weekHeaders.map((w) => {
+      const r = colRange_(headers, w);
+      // 반복 연습 주는 빼고 '새로 배우는' 경우만 셈
+      return `=COUNTIF(${r},"*${t}*")-COUNTIF(${r},"${meta.practicePrefix}*${t}*")`;
+    });
+    const last = columnLetter_(weekHeaders.length + 1);
+    rows.push([t, ...cells, `=SUM(B${n}:${last}${n})`]);
+  });
+  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setBackground('#e9edf3');
+  sh.setColumnWidth(1, 260);
+  sh.setFrozenRows(1);
+  const rule = SpreadsheetApp.newConditionalFormatRule()
+    .setGradientMaxpoint('#7fa8e6').setGradientMinpoint('#ffffff')
+    .setRanges([sh.getRange(2, 2, rows.length - 1, weekHeaders.length)]).build();
+  sh.setConditionalFormatRules([rule]);
+  sh.getRange(rows.length + 2, 1).setValue('※ 숫자 = 그 주에 그 내용을 새로 배우는 사람 수. 같은 주 같은 내용끼리 묶어 그룹 수업을 짤 때 참고하세요.');
+}
+
+/* ---------- 도우미 ---------- */
+function getOrCreate_(ss, name) {
+  return ss.getSheetByName(name) || ss.insertSheet(name);
+}
+/* 제목 줄이 있는 탭 준비 */
+function table_(ss, name, headers, freezeCols) {
+  const sh = getOrCreate_(ss, name);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(headers);
+    sh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#e9edf3');
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(freezeCols);
+  }
+  return sh;
+}
+/* 첫 칸(ID)이 같은 줄이 있으면 덮어쓰고, 없으면 아래에 추가 (재전송해도 중복 안 생김) */
+function upsert_(sh, values) {
+  const row = values.map(text_);
+  const at = findRow_(sh, values[0]);
+  if (at > 0) sh.getRange(at, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+function findRow_(sh, id) {
+  if (sh.getLastRow() < 2) return -1;
+  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues().map((r) => r[0]);
+  const i = ids.indexOf(String(id));
+  return i < 0 ? -1 : i + 2;
+}
+/* 날짜·숫자처럼 보이는 글자가 시트에서 자동 변환되지 않도록 글자로 저장 */
+function text_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string' && v && !v.startsWith('=') && !v.startsWith("'") && /^[\d\-+.:\/T\sZ]+$/.test(v)) return "'" + v;
+  return v;
+}
+function day_(s) {
+  return s ? String(s).slice(0, 10) : '';
+}
+function colRange_(headers, name) {
+  const i = headers.indexOf(name);
+  if (i < 0) throw new Error('열을 찾을 수 없습니다: ' + name);
+  const c = columnLetter_(i + 1);
+  return `'${SHEET_RAW}'!${c}2:${c}`;
+}
+function columnLetter_(n) {
+  let s = '';
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}

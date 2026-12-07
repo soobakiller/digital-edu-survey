@@ -1,0 +1,35 @@
+/* 오프라인에서도 설문이 열리도록 앱 파일을 기기에 저장해 두는 서비스 워커
+ * - 인터넷이 되면 항상 최신 파일을 받아 쓰고(그리고 저장), 안 되면 저장해 둔 파일을 씀
+ * - 파일 목록이 바뀌면 CACHE 이름의 숫자를 올려주세요
+ */
+const CACHE = "survey-app-v2";
+const FILES = [
+  "./", "./index.html", "./style.css", "./data.js", "./planner.js", "./store.js", "./app.js", "./staff.js",
+  "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png",
+];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  // 구글 시트 전송 등 다른 사이트 요청과 POST는 건드리지 않음
+  if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
+  e.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("./index.html")))
+  );
+});

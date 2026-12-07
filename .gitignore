@@ -1,0 +1,6 @@
+# 개인 설정·임시 파일
+.claude/
+*.csv
+__test_*
+Thumbs.db
+desktop.ini
