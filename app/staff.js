@@ -423,6 +423,17 @@ if (sheetEnabled()) syncNow();
 window.addEventListener("online", () => { if (sheetEnabled()) syncNow().then(afterSync); });
 
 // 오프라인 사용 준비 (웹 주소로 열었을 때만)
+let reloadedForUpdate = false;
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  // 새 버전이 배포되면 한 번 자동으로 새로고침 (설문·기록 입력 중이 아닐 때만)
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadedForUpdate) return;
+    const v = document.querySelector("[data-view]");
+    const busy = (v && v.dataset.view === "form") || document.querySelector(".q-text");
+    if (busy) return toast("새 버전이 있어요. 지금 하던 일을 마치고 새로고침해 주세요.");
+    reloadedForUpdate = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => {});
 }
