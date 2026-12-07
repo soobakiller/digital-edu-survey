@@ -109,11 +109,11 @@ function renderStaffHome(query = "") {
       const next = nextTodoOf(s);
       const last = lastVisitOf(s);
       return `<button class="stu-card" data-id="${s.id}">
-        <div class="stu-name">${esc(s.name)} ${s.birthYear ? `<span class="muted">${esc(s.birthYear)}년생</span>` : ""}</div>
+        <div class="stu-name">${esc(s.name)} ${s.birthYear ? `<span class="muted">${esc(s.birthYear)}년생</span>` : ""}${s.test ? ` <span class="tag test">🧪 테스트</span>` : ""}</div>
         <div class="stu-meta">${p.current ? `<b>${p.current}주차</b> 진행 중` : "<b>6주 완료</b>"} · ${last ? `마지막 방문 ${fmtDate(last)}` : "아직 수업 전"} · 방문 ${p.sessions.length}회</div>
         <div class="stu-next">📌 ${esc(next.text)}</div>
       </button>`;
-    }).join("") : `<div class="empty">${$q.value ? "찾는 분이 없어요. 성함을 다시 확인하거나 새로 설문해 주세요." : "아직 등록된 분이 없어요."}</div>`;
+    }).join("") : `<div class="empty">${$q.value ? "찾는 분이 없어요. 성함을 다시 확인하거나 새로 설문해 주세요." : "아직 등록된 분이 없어요.<br>미리 써 보려면 ⚙️ 설정 → 🧪 테스트 어르신 넣기"}</div>`;
     document.querySelectorAll(".stu-card").forEach((b) => (b.onclick = () => renderStudent(b.dataset.id)));
   };
   $q.oninput = draw;
@@ -150,7 +150,8 @@ function renderStudent(id) {
     <section class="records student" data-view="student" data-id="${s.id}">
       <button class="btn ghost small" id="back">← 어르신 찾기</button>
       <h1>${esc(s.name)} ${s.birthYear ? `<span class="muted">${esc(s.birthYear)}년생</span>` : ""}</h1>
-      <div class="date">등록 ${fmtDate(s.createdAt)} · ${last ? `마지막 방문 ${fmtDate(last)}` : "아직 수업 전"} · 방문 ${p.sessions.length}회${s.synced ? "" : ` · <span class="sync wait">시트 전송 대기</span>`}</div>
+      ${s.test ? `<div class="test-note">🧪 테스트용 어르신 — ${esc(s.story || "")} <span class="muted">(시트로 보내지 않아요)</span></div>` : ""}
+      <div class="date">등록 ${fmtDate(s.createdAt)} · ${last ? `마지막 방문 ${fmtDate(last)}` : "아직 수업 전"} · 방문 ${p.sessions.length}회${s.synced || s.test ? "" : ` · <span class="sync wait">시트 전송 대기</span>`}</div>
 
       <div class="next-box">
         <div class="next-label">📌 다음 수업에 할 것</div>
@@ -185,7 +186,7 @@ function renderStudent(id) {
       ${p.sessions.length ? p.sessions.map((c) => {
         const r = SESSION_RESULTS.find((x) => x.value === c.result) || {};
         return `<div class="log-item">
-          <div class="log-head"><b>${fmtDate(c.date)}</b> · ${c.week}주차 · ${esc(c.teacher || "선생님")} ${c.synced ? "" : `<span class="sync wait">전송 대기</span>`}</div>
+          <div class="log-head"><b>${fmtDate(c.date)}</b> · ${c.week}주차 · ${esc(c.teacher || "선생님")} ${c.synced || c.test ? "" : `<span class="sync wait">전송 대기</span>`}</div>
           <div class="log-mod">${esc(c.modules.map((m) => (MODULE_BY_ID[m] || { title: m }).title).join(" + ") || "—")} <span class="log-res">${esc(r.label || "")}</span></div>
           ${c.memo ? `<div class="log-memo">📝 ${esc(c.memo)}</div>` : ""}
           ${c.next ? `<div class="log-next">➡ 다음에: ${esc(c.next)}</div>` : ""}
@@ -324,6 +325,14 @@ function renderStaffSettings() {
         ${s.url ? `<button class="btn danger small" id="off">연결 끊기</button>` : ""}
       </div>
 
+      <h2>🧪 테스트 어르신</h2>
+      <p class="q-hint">실제처럼 연습해 볼 수 있게 가상의 어르신 ${SAMPLE_PEOPLE.length}분(설문 결과·6주 계획·수업 기록)을 이 기기에 넣어요. 구글 시트로는 보내지 않아요.</p>
+      <p class="q-hint" id="sample-msg">${sampleCount() ? `지금 테스트 어르신 ${sampleCount()}분이 들어 있어요.` : ""}</p>
+      <div class="nav">
+        <button class="btn ghost small" id="sample-add">🧪 테스트 어르신 ${sampleCount() ? "처음 상태로 다시 넣기" : "넣기"}</button>
+        ${sampleCount() ? `<button class="btn danger small" id="sample-del">테스트 어르신 지우기</button>` : ""}
+      </div>
+
       <h2>PIN 변경</h2>
       <input id="newpin" type="password" inputmode="numeric" maxlength="6" placeholder="새 PIN (숫자 4~6자리)">
       <div class="nav"><button class="btn ghost small" id="pin">PIN 바꾸기</button></div>
@@ -359,6 +368,17 @@ function renderStaffSettings() {
   if ($off) $off.onclick = () => {
     if (!confirm("구글 시트 연결을 끊을까요? 시트에 저장된 내용은 그대로 남고, 이 기기에도 기록이 남아요.")) return;
     localStorage.removeItem(SHEET_SETTINGS_KEY);
+    renderStaffSettings();
+  };
+  document.getElementById("sample-add").onclick = () => {
+    const n = loadSampleData();
+    toast(`테스트 어르신 ${n}분을 넣었어요`);
+    renderStaffHome();
+  };
+  const $del = document.getElementById("sample-del");
+  if ($del) $del.onclick = () => {
+    if (!confirm("테스트 어르신과 그분들의 수업 기록을 모두 지울까요? (실제 어르신 기록은 그대로예요)")) return;
+    toast(`테스트 어르신 ${clearSampleData()}분을 지웠어요`);
     renderStaffSettings();
   };
   document.getElementById("pin").onclick = () => {

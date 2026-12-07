@@ -95,7 +95,8 @@ function addSession(data) {
   const c = { id: uid("c"), createdAt: nowIso(), synced: false, ...data };
   db.sessions.push(c);
   const s = db.students.find((x) => x.id === c.studentId);
-  if (s) s.synced = false;          // 시트의 학생 요약(현재 주차·다음 할 것)도 갱신
+  if (s) s.synced = false;
+  if (s && s.test) c.test = true;          // 시트의 학생 요약(현재 주차·다음 할 것)도 갱신
   saveDb(db);
   return c;
 }
@@ -264,7 +265,7 @@ function mergeRemote(remote) {
 
 function pendingCount() {
   const db = loadDb();
-  return db.students.filter((s) => !s.synced).length + db.sessions.filter((c) => !c.synced).length;
+  return db.students.filter((s) => !s.synced && !s.test).length + db.sessions.filter((c) => !c.synced && !c.test).length;
 }
 
 let syncing = null;
@@ -277,11 +278,12 @@ function syncNow() {
     if (!navigator.onLine) { out.error = "인터넷에 연결되어 있지 않아요"; return out; }
     try {
       const db = loadDb();
-      for (const s of db.students.filter((x) => !x.synced)) {
+      // 테스트 어르신(test: true)은 이 기기에만 두고 시트로 보내지 않음
+      for (const s of db.students.filter((x) => !x.synced && !x.test)) {
         await sheetPost(studentPayload(s));
         setSynced("students", s.id); out.pushed++;
       }
-      for (const c of db.sessions.filter((x) => !x.synced)) {
+      for (const c of db.sessions.filter((x) => !x.synced && !x.test)) {
         await sheetPost(sessionPayload(c));
         setSynced("sessions", c.id); out.pushed++;
       }

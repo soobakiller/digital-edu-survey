@@ -238,6 +238,8 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .res b { display: block; font-size: 22px; }
 .res small { font-size: 16px; color: var(--sub); }
 .res.on { border-color: var(--blue); background: #eaf1fc; }
+.tag.test { background: #efe7fb; color: #6b3fb5; }
+.test-note { background: #f5f0fc; border: 2px dashed #b99be0; border-radius: 12px; padding: 10px 14px; font-size: 18px; margin: -8px 0 12px; }
 #toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: #1b1f24; color: #fff; font-size: 20px; padding: 14px 24px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
 #toast.show { opacity: 1; }
 @media (max-width: 700px) {
