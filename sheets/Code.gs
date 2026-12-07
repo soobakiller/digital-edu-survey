@@ -8,6 +8,7 @@
  * 탭 구성
  *  - 학생        : 한 분당 한 줄. 현재 주차·다음 수업에 할 것·마지막 방문 (인수인계용)
  *  - 수업기록    : 수업 한 번당 한 줄 (배운 내용 체크 + 메모). 메모는 시트에서 고쳐도 앱에 반영됨
+ *  - 교육내용    : 기초·심화 교육 목록 (앱의 '📚 교육 내용'에서 고친 것). 보기용 — 고치는 건 앱에서
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
  */
@@ -18,6 +19,8 @@ const SHEET_STUDENTS = '학생';
 const SHEET_SESSIONS = '수업기록';
 const SHEET_RAW = '응답 원본';
 const SHEET_SUMMARY = '한눈에 보기';
+const SHEET_CURRICULUM = '교육내용';
+const SHEET_CURRICULUM_DATA = '교육내용_데이터';   // 앱이 읽는 원본 (고치지 마세요)
 const SHEET_WEEKS = '주차별 수업';
 
 const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '진도(체크/전체)', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
@@ -36,6 +39,7 @@ function doPost(e) {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       if (data.action === 'upsertStudent') upsertStudent_(ss, data);
       else if (data.action === 'addSession') addSession_(ss, data);
+      else if (data.action === 'saveCurriculum') saveCurriculum_(ss, data);
       else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
       else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
     } finally {
@@ -52,7 +56,7 @@ function doGet(e) {
   const p = e.parameter || {};
   if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss) });
+  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss) });
   return json_({ ok: true, sheet: ss.getName() });
 }
 
@@ -114,6 +118,29 @@ function readSessions_(ss) {
         memo: r[7], createdAt: r[8],
       };
     });
+}
+
+/* ---------- 교육 내용 목록 ---------- */
+function saveCurriculum_(ss, data) {
+  const cur = data.curriculum || {};
+  const old = readCurriculum_(ss);
+  if (old && (old.updatedAt || '') > (cur.updatedAt || '')) return;   // 더 최근 것이 이미 있으면 덮어쓰지 않음
+  const raw = getOrCreate_(ss, SHEET_CURRICULUM_DATA);
+  raw.getRange(1, 1).setValue(JSON.stringify(cur));
+  // 보기용 표
+  const sh = getOrCreate_(ss, SHEET_CURRICULUM);
+  sh.clearContents();
+  const t = data.table || [];
+  if (t.length) {
+    sh.getRange(1, 1, t.length, t[0].length).setValues(t.map((r) => r.map(text_)));
+    sh.getRange(1, 1, 1, t[0].length).setFontWeight('bold').setBackground('#e9edf3');
+    sh.setFrozenRows(1);
+  }
+}
+function readCurriculum_(ss) {
+  const raw = ss.getSheetByName(SHEET_CURRICULUM_DATA);
+  if (!raw || raw.getLastRow() < 1) return null;
+  try { return JSON.parse(raw.getRange(1, 1).getDisplayValue()); } catch (err) { return null; }
 }
 
 /* ---------- 응답 원본 + 요약 탭 ---------- */

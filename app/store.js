@@ -139,7 +139,8 @@ function progressOf(student) {
   const cur = weeks.find((w) => !w.complete);
   const total = weeks.reduce((n, w) => n + w.items.length, 0);
   const checked = weeks.reduce((n, w) => n + w.items.filter((x) => x.done).length, 0);
-  const adv = advItems().map((x) => ({ ...x, done: !!done[x.key], date: done[x.key] || "" }));
+  const adv = advItems().filter((x) => !x.hidden || done[x.key])    // 지운 심화 항목은 이미 배운 분에게만 보임
+    .map((x) => ({ ...x, done: !!done[x.key], date: done[x.key] || "" }));
   return { weeks, current: cur ? cur.no : null, finished: !cur, adv, sessions: sessionsOf(student.id), total, checked };
 }
 
@@ -297,7 +298,8 @@ function mergeRemote(remote) {
 
 function pendingCount() {
   const db = loadDb();
-  return db.students.filter((s) => !s.synced && !s.test).length + db.sessions.filter((c) => !c.synced && !c.test).length;
+  return db.students.filter((s) => !s.synced && !s.test).length + db.sessions.filter((c) => !c.synced && !c.test).length
+    + (loadCurriculum().synced ? 0 : 1);
 }
 
 let syncing = null;
@@ -319,7 +321,23 @@ function syncNow() {
         await sheetPost(sessionPayload(c));
         setSynced("sessions", c.id); out.pushed++;
       }
-      out.pulled = mergeRemote(await sheetGet({ action: "pull" }));
+      const cur = loadCurriculum();
+      if (!cur.synced) {
+        const { synced, ...doc } = cur;
+        await sheetPost({ action: "saveCurriculum", curriculum: doc, table: curriculumTable() });
+        const now = loadCurriculum();
+        if (now.updatedAt === cur.updatedAt) { now.synced = true; saveCurriculum(now); }
+        out.pushed++;
+      }
+      const remote = await sheetGet({ action: "pull" });
+      out.pulled = mergeRemote(remote);
+      // 교육 내용: 이 기기에 안 보낸 수정이 없고 시트 것이 더 최근이면 시트 것으로
+      const local = loadCurriculum();
+      if (remote.curriculum && local.synced && (remote.curriculum.updatedAt || "") > (local.updatedAt || "")) {
+        saveCurriculum({ ...remote.curriculum, synced: true });
+        applyCurriculum();
+        out.pulled++;
+      }
       localStorage.setItem("digital_edu_last_sync", nowIso());
     } catch (e) {
       out.error = String(e.message || e);

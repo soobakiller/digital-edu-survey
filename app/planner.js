@@ -122,7 +122,7 @@ function buildPlan(answers) {
 
   // 4-3) 나머지는 점수 순
   const candidates = MODULES.map((m) => m.id)
-    .filter((id) => need[id] > 0 && !notNeeded.has(id))
+    .filter((id) => need[id] > 0 && !notNeeded.has(id) && !MODULE_BY_ID[id].hidden)   // 지운(숨긴) 교육은 새 시간표에 넣지 않음
     .filter((id) => pace === "wide" || !isFiller(id))   // '확실하게'는 관심·부족한 것만
     .sort((a, b) => score[b] - score[a] || bundleCost(a) - bundleCost(b) || MODULE_BY_ID[a].order - MODULE_BY_ID[b].order);
   const left = [];

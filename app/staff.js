@@ -80,6 +80,7 @@ function afterSync(r) {
   if (!v) return;
   if (v.dataset.view === "home") renderStaffHome(document.getElementById("q").value);
   if (v.dataset.view === "student") renderStudent(v.dataset.id);
+  if (v.dataset.view === "curriculum" && !document.getElementById("edit")) renderCurriculum();
 }
 
 /* =========================================================
@@ -95,6 +96,7 @@ function renderStaffHome(query = "") {
       <div class="s-bar">
         <input id="q" type="search" autocomplete="off" placeholder="🔍 이름 또는 태어난 해" value="${esc(query)}">
         <button class="s-btn primary" id="new">＋ 새 어르신</button>
+        <button class="s-btn" id="curriculum">📚 교육 내용</button>
         <button class="s-icon" id="settings" title="설정">⚙️</button>
         <button class="s-icon" id="lock" title="잠그기">🔒</button>
       </div>
@@ -131,6 +133,7 @@ function renderStaffHome(query = "") {
 
   document.getElementById("new").onclick = () => renderStart({ fromStaff: true });
   document.getElementById("settings").onclick = renderStaffSettings;
+  document.getElementById("curriculum").onclick = () => renderCurriculum();
   document.getElementById("lock").onclick = lockStaff;
   const $s = document.getElementById("sync");
   if ($s) $s.onclick = async () => { $s.disabled = true; $s.textContent = "동기화 중…"; afterSync(await syncNow()); };
@@ -222,7 +225,7 @@ function renderSessionForm(id) {
   const draw = () => {
     let body;
     if (f.week === 0) {
-      const groups = [...new Set(ADVANCED.map((a) => a.group))];
+      const groups = [...new Set(p.adv.map((a) => a.group))];
       body = groups.map((g) => `<div class="s-group">${esc(g)}</div><div class="s-items">${p.adv.filter((x) => x.group === g).map(row).join("")}</div>`).join("");
     } else {
       body = `<div class="s-items">${p.weeks[f.week - 1].items.map(row).join("")}</div>`;
@@ -274,6 +277,125 @@ function renderSessionForm(id) {
   };
   draw();
   window.scrollTo(0, 0);
+}
+
+/* =========================================================
+ * 📚 교육 내용: 기초·심화 목록 보기 / 고치기 / 추가 / 지우기(숨기기)
+ * ========================================================= */
+let curTab = "basic";
+function renderCurriculum(openId = null) {
+  if (!staffUnlocked) return openStaff();
+  const basic = curTab === "basic";
+  const list = basic ? MODULES : ADVANCED;
+  const shown = list.filter((x) => !x.hidden);
+  const hidden = list.filter((x) => x.hidden);
+  const added = new Set([...loadCurriculum().added.basic, ...loadCurriculum().added.adv].map((x) => x.id));
+  const groupOf = (x) => (basic ? AREA_NAMES[x.area] || x.area : x.group);
+  const groups = [...new Set(shown.map(groupOf))];
+  const advGroups = [...new Set(ADVANCED.map((a) => a.group))];
+
+  const form = (x) => {
+    const isNew = !x.id;
+    const lock = basic && !isNew ? lockedReason(x.id) : "";
+    const canMeta = basic && (isNew || added.has(x.id));      // 영역·선수는 새로 추가한 기초 항목만
+    const prereqOpts = MODULES.filter((m) => !m.hidden && m.id !== x.id)
+      .map((m) => `<option value="${m.id}" ${(x.prereq || ["A1"])[0] === m.id ? "selected" : ""}>${esc(m.title)}</option>`).join("");
+    return `<div class="s-edit" id="edit">
+      <label>제목<input id="f-title" type="text" value="${esc(x.title || "")}"></label>
+      <label>배우는 것<input id="f-goal" type="text" value="${esc(x.goal || "")}"></label>
+      ${basic ? `
+        <label>집에서 해볼 것 <small>어르신 결과지에 인쇄</small><input id="f-homework" type="text" value="${esc(x.homework || "")}"></label>
+        <label>6주차 미션 문장<input id="f-mission" type="text" value="${esc(x.mission || "")}"></label>
+        <div class="s-edit-row">
+          <label>시간(분)<input id="f-minutes" type="number" min="5" max="20" step="5" value="${x.minutes || 15}"></label>
+          ${canMeta ? `
+          <label>영역<select id="f-area">${Object.entries(AREA_NAMES).map(([k, v]) => `<option value="${k}" ${x.area === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+          <label>먼저 배울 것<select id="f-prereq"><option value="">없음</option>${prereqOpts}</select></label>` : ""}
+        </div>` : `
+        <label>묶음<input id="f-group" type="text" list="groups" value="${esc(x.group || advGroups[0])}"><datalist id="groups">${advGroups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></label>
+        <label>⚠ 선생님 판단 문구 <small>돈·인증·개인정보가 걸리면 적어 주세요. 비우면 표시 안 함</small><textarea id="f-caution" rows="2">${esc(x.caution || "")}</textarea></label>`}
+      <p class="s-msg" id="f-msg"></p>
+      <div class="s-row-btns">
+        <button class="s-btn primary" id="f-save">${isNew ? "추가" : "저장"}</button>
+        <button class="s-btn" id="f-cancel">취소</button>
+        ${isNew ? "" : lock ? `<span class="s-sub">🔒 지울 수 없음 — ${esc(lock)}</span>` : `<button class="s-btn danger" id="f-del">지우기</button>`}
+      </div>
+    </div>`;
+  };
+
+  const row = (x) => `
+    <div class="s-cur ${openId === x.id ? "open" : ""}">
+      <button class="s-cur-row" data-id="${x.id}">
+        <span><b>${esc(x.title)}</b>${x.caution ? ` <i class="s-warn">⚠ 판단</i>` : ""}${added.has(x.id) ? ` <i class="s-test">추가함</i>` : ""}
+          <small>${esc(x.goal || "")}</small></span>
+        <span class="s-sub">${basic ? `${x.minutes}분` : ""}</span>
+      </button>
+      ${openId === x.id ? form(x) : ""}
+    </div>`;
+
+  $app.innerHTML = `
+    <section class="staff" data-view="curriculum">
+      <div class="s-head">
+        <button class="s-icon" id="back" title="목록">←</button>
+        <h1>교육 내용</h1>
+        <button class="s-btn primary" id="add" style="margin-left:auto">＋ 추가</button>
+      </div>
+      <div class="s-tabs">
+        <button class="${basic ? "on" : ""}" data-t="basic">기초 <b>${MODULES.filter((x) => !x.hidden).length}</b></button>
+        <button class="${!basic ? "on" : ""}" data-t="adv">심화 <b>${ADVANCED.filter((x) => !x.hidden).length}</b></button>
+      </div>
+      <p class="s-sub s-hint">${basic
+        ? "설문 결과로 6주 시간표를 짤 때 쓰는 목록이에요. 고친 내용은 기존 기록에도 바로 보이고, 추가·삭제는 <b>새로 설문하는 분</b>부터 적용돼요."
+        : "수강완료한 분의 '심화' 체크 목록이에요. 지워도 이미 배운 분의 기록에는 남아요."}</p>
+      ${openId === "new" ? `<div class="s-cur open">${form(basic ? { area: "I", prereq: ["A1"], minutes: 15 } : {})}</div>` : ""}
+      ${groups.map((g) => `<div class="s-group">${esc(g)}</div><div class="s-curlist">${shown.filter((x) => groupOf(x) === g).map(row).join("")}</div>`).join("")}
+      ${hidden.length ? `
+        <details class="s-hidden"><summary>지운 항목 ${hidden.length}개</summary>
+          ${hidden.map((x) => `<div class="s-hidden-row"><span>${esc(x.title)}</span><button class="s-link" data-restore="${x.id}">되살리기</button></div>`).join("")}
+        </details>` : ""}
+    </section>`;
+
+  document.getElementById("back").onclick = () => renderStaffHome();
+  document.getElementById("add").onclick = () => renderCurriculum("new");
+  document.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { curTab = b.dataset.t; renderCurriculum(); }));
+  document.querySelectorAll(".s-cur-row").forEach((b) => (b.onclick = () => renderCurriculum(openId === b.dataset.id ? null : b.dataset.id)));
+  document.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = () => {
+    setCurriculumHidden(b.dataset.restore, false);
+    toast("되살렸어요");
+    renderCurriculum();
+    if (sheetEnabled()) syncNow();
+  }));
+
+  const $edit = document.getElementById("edit");
+  if (!$edit) return;
+  $edit.scrollIntoView({ block: "nearest" });
+  const v = (k) => { const el = document.getElementById("f-" + k); return el ? el.value.trim() : undefined; };
+  document.getElementById("f-cancel").onclick = () => renderCurriculum();
+  document.getElementById("f-save").onclick = () => {
+    const msg = (t) => (document.getElementById("f-msg").textContent = t);
+    const fields = { title: v("title"), goal: v("goal") };
+    if (!fields.title) return msg("제목을 넣어주세요");
+    if (basic) {
+      Object.assign(fields, { homework: v("homework"), mission: v("mission") || `${fields.title} 혼자 해 보기`, minutes: +v("minutes") });
+      if (!(fields.minutes >= 5 && fields.minutes <= 20)) return msg("시간은 5~20분 사이로 넣어주세요");
+      if (v("area") !== undefined) { fields.area = v("area"); fields.prereq = v("prereq") ? [v("prereq")] : []; }
+    } else {
+      Object.assign(fields, { group: v("group") || "기타", caution: v("caution") });
+      if (!fields.caution) fields.caution = "";
+    }
+    if (openId === "new") { addCurriculumItem(curTab, fields); toast("추가했어요"); }
+    else { updateCurriculumItem(openId, fields); toast("저장했어요"); }
+    renderCurriculum();
+    if (sheetEnabled()) syncNow();
+  };
+  const $del = document.getElementById("f-del");
+  if ($del) $del.onclick = () => {
+    if (!confirm(`'${v("title")}'을(를) 목록에서 지울까요?\n이미 배운 분의 기록과 진행표에는 그대로 남아요. 아래 '지운 항목'에서 되살릴 수 있어요.`)) return;
+    setCurriculumHidden(openId, true);
+    toast("지웠어요");
+    renderCurriculum();
+    if (sheetEnabled()) syncNow();
+  };
 }
 
 /* =========================================================

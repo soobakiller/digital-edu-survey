@@ -264,12 +264,32 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-item:last-child { border-bottom: 0; }
 .s-item input { width: 24px; height: 24px; }
 .s-item.was { color: var(--sub); }
+/* 교육 내용 */
+.s-hint { margin: 10px 2px 0; }
+.s-curlist { border: 1px solid #dde2e9; border-radius: 10px; background: #fff; overflow: hidden; }
+.s-cur { border-bottom: 1px solid #eef1f5; }
+.s-cur:last-child { border-bottom: 0; }
+.s-cur.open { background: #f5f8fd; }
+.s-cur-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; padding: 11px 14px; background: none; border: 0; }
+.s-cur-row small { display: block; color: var(--sub); font-size: 13px; }
+.s-edit { padding: 4px 14px 14px; display: grid; gap: 10px; }
+.s-edit label { display: grid; gap: 4px; font-size: 14px; font-weight: 700; }
+.s-edit label small { font-weight: 400; color: var(--sub); }
+.s-edit input, .s-edit select, .s-edit textarea { width: 100%; font-weight: 400; min-height: 0; }
+.staff select { font: inherit; font-size: 16px; padding: 9px 10px; border: 1px solid #c3cad5; border-radius: 8px; background: #fff; }
+.s-edit-row { display: grid; grid-template-columns: 100px 1fr 1fr; gap: 10px; }
+.s-hidden { margin-top: 18px; color: var(--sub); }
+.s-hidden summary { cursor: pointer; font-size: 14px; }
+.s-hidden-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 4px; border-bottom: 1px solid #eef1f5; }
 /* 설정 */
 .s-settings input[type=text] { display: block; width: 100%; margin-bottom: 8px; }
 .s-row-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 @media (max-width: 560px) {
   .s-weekbtns { grid-template-columns: repeat(4, 1fr); }
-  .s-bar #new { padding: 10px; }
+  .s-bar #new, .s-bar #curriculum { padding: 10px; }
+  .s-bar { flex-wrap: wrap; }
+  .s-bar #q { flex-basis: 100%; }
+  .s-edit-row { grid-template-columns: 1fr; }
 }
 #toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: #1b1f24; color: #fff; font-size: 20px; padding: 14px 24px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
 #toast.show { opacity: 1; }
