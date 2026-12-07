@@ -247,7 +247,7 @@ function renderSessionForm(id) {
         ${body}
 
         <div class="s-label">메모</div>
-        <textarea id="memo" placeholder="${f.week === 0 ? "목록에 없는 것을 배웠으면 여기에 적어주세요" : "추가로 배운 것, 특이사항"}">${esc(f.memo)}</textarea>
+        <textarea id="memo" placeholder="${f.week === 0 ? "목록에 없는 것을 배웠으면 여기에 적어주세요" : "추가로 배운 것, 특이사항 (비밀번호·인증번호·계좌는 적지 마세요)"}">${esc(f.memo)}</textarea>
 
         <p class="s-msg" id="msg"></p>
         <button class="s-btn primary wide" id="save">저장</button>
