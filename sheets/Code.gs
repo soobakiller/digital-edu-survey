@@ -87,7 +87,9 @@ function readStudents_(ss) {
 function addSession_(ss, data) {
   const c = data.session, d = data.display || {};
   const sh = table_(ss, SHEET_SESSIONS, SESSION_HEADERS, 3);
-  upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week + '주차', d.checked || '', (c.checked || []).join(','),
+  // 체크코드: 체크한 것은 그대로, 체크 취소한 것은 앞에 '-'
+  const codes = (c.checked || []).concat((c.unchecked || []).map((k) => '-' + k)).join(',');
+  upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week === 0 ? '심화' : c.week + '주차', d.checked || '', codes,
     c.memo || '', c.createdAt || '']);
 
   // 학생 탭의 '현재 주차·다음 수업에 할 것·진도·마지막 방문'도 같이 갱신
@@ -104,10 +106,14 @@ function readSessions_(ss) {
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, SESSION_HEADERS.length).getDisplayValues()
     .filter((r) => r[0] && r[1])
-    .map((r) => ({
-      id: r[0], studentId: r[1], date: r[3], week: parseInt(r[4], 10) || 1,
-      checked: r[6] ? r[6].split(',') : [], memo: r[7], createdAt: r[8],
-    }));
+    .map((r) => {
+      const codes = r[6] ? r[6].split(',') : [];
+      return {
+        id: r[0], studentId: r[1], date: r[3], week: r[4] === '심화' ? 0 : (parseInt(r[4], 10) || 1),
+        checked: codes.filter((k) => k[0] !== '-'), unchecked: codes.filter((k) => k[0] === '-').map((k) => k.slice(1)),
+        memo: r[7], createdAt: r[8],
+      };
+    });
 }
 
 /* ---------- 응답 원본 + 요약 탭 ---------- */

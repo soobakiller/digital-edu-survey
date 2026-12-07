@@ -213,7 +213,21 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-row .wk { color: var(--blue-dark); font-weight: 700; }
 .s-row .lv { color: var(--sub); text-align: right; font-size: 14px; }
 .s-test { font-style: normal; font-size: 11px; color: #6b3fb5; background: #efe7fb; border-radius: 4px; padding: 1px 5px; vertical-align: middle; }
+/* 탭 */
+.s-tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 2px solid #dde2e9; }
+.s-tabs button { font-size: 16px; padding: 10px 18px; border: 0; background: none; color: var(--sub); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.s-tabs button b { font-weight: 400; font-size: 14px; margin-left: 4px; }
+.s-tabs button.on { color: var(--blue-dark); font-weight: 700; border-bottom-color: var(--blue); }
+.s-tabs + .s-list { margin-top: 10px; }
 /* 어르신 */
+.s-badge { font-size: 13px; color: #fff; background: var(--green); border-radius: 4px; padding: 2px 8px; }
+.s-mark { width: 20px; height: 20px; flex: none; border: 1.5px solid #b5bdc9; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff; }
+.s-mark.on { background: var(--blue); border-color: var(--blue); }
+.s-week.adv .wh { color: #6b3fb5; }
+.s-week.adv .s-mark.on { background: #6b3fb5; border-color: #6b3fb5; }
+.s-group { font-size: 14px; font-weight: 700; color: var(--sub); margin: 14px 0 6px; }
+.s-warn { font-style: normal; font-size: 12px; color: #a86b00; background: #fff4d6; border-radius: 4px; padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
+.s-caution { display: block; font-style: normal; font-size: 13px; color: var(--sub); margin-top: 2px; }
 .s-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .s-head .s-sub, .s-head input[type=date] { margin-left: auto; }
 .s-testnote { font-size: 13px; color: #6b3fb5; background: #f5f0fc; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
@@ -228,7 +242,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-week.cur { background: #eef4fd; }
 .s-week.cur .wh { color: var(--blue-dark); }
 .s-week.done .wh { color: var(--ink); }
-.s-check { display: flex; align-items: center; gap: 10px; padding: 5px 0; cursor: pointer; }
+.s-check { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
 .s-check input, .s-item input { width: 20px; height: 20px; flex: none; accent-color: var(--blue); }
 .s-check small, .s-item small { margin-left: auto; color: var(--sub); font-size: 13px; }
 .s-log { list-style: none; padding: 0; margin: 0; border: 1px solid #dde2e9; border-radius: 10px; background: #fff; }
@@ -239,7 +253,9 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-foot { display: flex; gap: 16px; margin-top: 20px; }
 /* 오늘 수업 */
 .s-label { font-weight: 700; margin: 18px 0 8px; }
-.s-weekbtns { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.s-weekbtns { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.s-weekbtns button.adv { border-color: #b99be0; color: #6b3fb5; }
+.s-weekbtns button.adv.on { background: #6b3fb5; border-color: #6b3fb5; color: #fff; }
 .s-weekbtns button { font-size: 16px; padding: 12px 0; border-radius: 8px; border: 1px solid #c3cad5; background: #fff; color: var(--ink); }
 .s-weekbtns button.done { color: var(--sub); }
 .s-weekbtns button.on { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; }
@@ -252,7 +268,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-settings input[type=text] { display: block; width: 100%; margin-bottom: 8px; }
 .s-row-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 @media (max-width: 560px) {
-  .s-weekbtns { grid-template-columns: repeat(3, 1fr); }
+  .s-weekbtns { grid-template-columns: repeat(4, 1fr); }
   .s-bar #new { padding: 10px; }
 }
 #toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: #1b1f24; color: #fff; font-size: 20px; padding: 14px 24px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }

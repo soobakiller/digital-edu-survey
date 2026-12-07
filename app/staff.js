@@ -28,7 +28,7 @@ function ago(s) {
   return n <= 0 ? "오늘" : n === 1 ? "어제" : n < 100 ? `${n}일 전` : md(s);
 }
 const sessionText = (s, c) => c.checked
-  ? c.checked.map((k) => itemTitle(s, k)).join(", ")
+  ? [...c.checked.map((k) => itemTitle(s, k)), ...(c.unchecked || []).map((k) => `(체크 취소) ${itemTitle(s, k)}`)].join(", ")
   : (c.modules || []).map((m) => (MODULE_BY_ID[m] || { title: m }).title).join(", ");   // 예전 기록
 
 /* =========================================================
@@ -83,8 +83,9 @@ function afterSync(r) {
 }
 
 /* =========================================================
- * 홈: 어르신 찾기
+ * 홈: 어르신 찾기 (수강중 / 수강완료 탭)
  * ========================================================= */
+let homeTab = "ing";
 function renderStaffHome(query = "") {
   if (!staffUnlocked) return openStaff();
   stopSpeak();
@@ -98,20 +99,29 @@ function renderStaffHome(query = "") {
         <button class="s-icon" id="lock" title="잠그기">🔒</button>
       </div>
       ${sheetEnabled() ? `<div class="s-sync">${n ? `시트로 보낼 기록 ${n}건` : "시트와 맞춰져 있어요"} <button class="s-link" id="sync">🔄 동기화</button></div>` : ""}
+      <div class="s-tabs" id="tabs"></div>
       <div class="s-list" id="list"></div>
     </section>`;
   const $q = document.getElementById("q");
   const draw = () => {
-    const list = searchStudents($q.value);
-    document.getElementById("list").innerHTML = list.length ? list.map((s) => {
-      const p = progressOf(s);
+    const all = searchStudents($q.value).map((s) => ({ s, p: progressOf(s) }));
+    const groups = { ing: all.filter((x) => !x.p.finished), done: all.filter((x) => x.p.finished) };
+    document.getElementById("tabs").innerHTML = `
+      <button class="${homeTab === "ing" ? "on" : ""}" data-tab="ing">수강중 <b>${groups.ing.length}</b></button>
+      <button class="${homeTab === "done" ? "on" : ""}" data-tab="done">수강완료 <b>${groups.done.length}</b></button>`;
+    document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { homeTab = b.dataset.tab; draw(); }));
+    const list = groups[homeTab];
+    document.getElementById("list").innerHTML = list.length ? list.map(({ s, p }) => {
       const last = lastVisitOf(s);
+      const advN = p.adv.filter((x) => x.done).length;
       return `<button class="s-row" data-id="${s.id}">
         <span class="nm">${esc(s.name)} <small>${esc(s.birthYear || "")}</small>${s.test ? ` <i class="s-test">테스트</i>` : ""}</span>
-        <span class="wk">${p.current ? `${p.current}주차` : "수료"}</span>
+        <span class="wk">${p.finished ? (advN ? `심화 ${advN}` : "수료") : `${p.current}주차`}</span>
         <span class="lv">${last ? ago(last) : "수업 전"}</span>
       </button>`;
-    }).join("") : `<div class="s-empty">${$q.value ? "찾는 분이 없어요" : "등록된 분이 없어요 — ＋ 새 어르신으로 설문을 시작하세요"}</div>`;
+    }).join("") : `<div class="s-empty">${$q.value
+      ? (groups[homeTab === "ing" ? "done" : "ing"].length ? `이 탭에는 없어요 — ${homeTab === "ing" ? "수강완료" : "수강중"} 탭을 보세요` : "찾는 분이 없어요")
+      : homeTab === "ing" ? "수강중인 분이 없어요 — ＋ 새 어르신으로 설문을 시작하세요" : "아직 수료한 분이 없어요"}</div>`;
     document.querySelectorAll(".s-row").forEach((b) => (b.onclick = () => renderStudent(b.dataset.id)));
   };
   $q.oninput = draw;
@@ -127,8 +137,11 @@ function renderStaffHome(query = "") {
 }
 
 /* =========================================================
- * 어르신 한 분: 다음 수업 / 진행표 / 방문 기록
+ * 어르신 한 분: 다음 수업 / 진행표(보기만) / 방문 기록
+ * 체크는 '오늘 수업 기록'에서만 → 진행표에 자동 반영
  * ========================================================= */
+const weekLabel = (w) => (w === 0 ? "심화" : `${w}주차`);
+
 function renderStudent(id) {
   if (!staffUnlocked) return openStaff();
   stopSpeak();
@@ -138,37 +151,38 @@ function renderStudent(id) {
   const next = nextTodoOf(s);
   const last = lastVisitOf(s);
   const lastMemo = p.sessions.find((c) => (c.memo || "").trim());
-  const y = window.scrollY;
+  const advDone = p.adv.filter((x) => x.done);
+  const mark = (x) => `<span class="s-mark ${x.done ? "on" : ""}">${x.done ? "✓" : ""}</span>`;
 
   $app.innerHTML = `
     <section class="staff" data-view="student" data-id="${s.id}">
       <div class="s-head">
         <button class="s-icon" id="back" title="목록">←</button>
         <h1>${esc(s.name)} <small>${esc(s.birthYear || "")}</small></h1>
+        ${p.finished ? `<span class="s-badge">수강완료</span>` : ""}
         <span class="s-sub">방문 ${p.sessions.length}회${last ? ` · 마지막 ${ago(last)}` : ""}</span>
       </div>
       ${s.test ? `<div class="s-testnote">테스트 어르신 — ${esc(s.story || "")}</div>` : ""}
 
       <div class="s-next">
         <div class="lbl">다음 수업</div>
-        <div class="txt">${p.current ? `<b>${p.current}주차</b> ${next.items.map((x) => esc(x.title)).join(", ")}` : "<b>6주 과정 끝</b>"}</div>
+        <div class="txt">${p.finished ? `<b>6주 과정 수료</b> · 원하시면 심화 교육` : `<b>${p.current}주차</b> ${next.items.map((x) => esc(x.title)).join(", ")}`}</div>
         ${lastMemo ? `<div class="memo">📝 ${md(lastMemo.date)} ${esc(lastMemo.memo)}</div>` : ""}
       </div>
       <button class="s-btn primary wide" id="log">✏️ 오늘 수업 기록</button>
 
       <h2>진행표 <small>${p.checked}/${p.total}</small></h2>
       <div class="s-weeks">${p.weeks.map((w) => `
-        <div class="s-week ${w.no === p.current ? "cur" : ""} ${w.complete ? "done" : ""}">
+        <div class="s-week ${w.no === p.current ? "cur" : ""}">
           <div class="wh">${w.no}주차</div>
-          <div>${w.items.map((x) => `
-            <label class="s-check"><input type="checkbox" data-k="${x.key}" ${x.done ? "checked" : ""}><span>${esc(x.title)}</span>${x.date ? `<small>${md(x.date)}</small>` : ""}</label>`).join("")}
-          </div>
+          <div>${w.items.map((x) => `<div class="s-check">${mark(x)}<span>${esc(x.title)}</span>${x.date ? `<small>${md(x.date)}</small>` : ""}</div>`).join("")}</div>
         </div>`).join("")}
+        ${advDone.length ? `<div class="s-week adv"><div class="wh">심화</div><div>${advDone.map((x) => `<div class="s-check">${mark(x)}<span>${esc(x.title)}</span><small>${md(x.date)}</small></div>`).join("")}</div></div>` : ""}
       </div>
 
       <h2>방문 기록</h2>
       ${p.sessions.length ? `<ul class="s-log">${p.sessions.map((c) => `
-        <li><b>${md(c.date)}</b> <span class="wk">${c.week}주차</span> ${esc(sessionText(s, c)) || "—"}${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ""}</li>`).join("")}
+        <li><b>${md(c.date)}</b> <span class="wk">${weekLabel(c.week)}</span> ${esc(sessionText(s, c)) || "—"}${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ""}</li>`).join("")}
       </ul>` : `<div class="s-empty">아직 없어요</div>`}
 
       <div class="s-foot">
@@ -179,29 +193,40 @@ function renderStudent(id) {
 
   document.getElementById("back").onclick = () => renderStaffHome();
   document.getElementById("log").onclick = () => renderSessionForm(s.id);
-  document.querySelectorAll("[data-k]").forEach((b) => (b.onchange = () => {
-    setDone(s.id, b.dataset.k, b.checked);
-    renderStudent(s.id);
-    if (sheetEnabled()) syncNow();
-  }));
   document.getElementById("plan").onclick = () => renderResult(getStudent(s.id), {});
   document.getElementById("resurvey").onclick = () => {
     Object.assign(state, { name: s.name, birthYear: s.birthYear || "", fromStaff: true });
     renderStart({ keep: true });
   };
-  window.scrollTo(0, y);
+  window.scrollTo(0, 0);
 }
 
 /* =========================================================
- * 오늘 수업 기록: 주차 → 체크 → 메모 → 저장
+ * 오늘 수업 기록: 주차(또는 심화) → 체크 → 메모 → 저장
+ * 이미 체크된 것을 풀면 '체크 취소'로 기록되고 진행표에서도 빠짐
  * ========================================================= */
 function renderSessionForm(id) {
   const s = getStudent(id);
   const p = progressOf(s);
-  const f = { date: todayStr(), week: p.current || p.weeks.length, checked: new Set(), memo: "" };
+  const before = new Set([...p.weeks.flatMap((w) => w.items), ...p.adv].filter((x) => x.done).map((x) => x.key));
+  const dateOf = Object.fromEntries([...p.weeks.flatMap((w) => w.items), ...p.adv].map((x) => [x.key, x.date]));
+  const f = { date: todayStr(), week: p.finished ? 0 : p.current, on: new Set(before), memo: "" };
+
+  const row = (x) => `
+    <label class="s-item">
+      <input type="checkbox" data-k="${x.key}" ${f.on.has(x.key) ? "checked" : ""}>
+      <span>${esc(x.title)}${x.caution ? ` <i class="s-warn">⚠ 선생님 판단</i><em class="s-caution">${esc(x.caution)}</em>` : ""}</span>
+      ${before.has(x.key) ? `<small>${md(dateOf[x.key])}</small>` : ""}
+    </label>`;
 
   const draw = () => {
-    const w = p.weeks[f.week - 1];
+    let body;
+    if (f.week === 0) {
+      const groups = [...new Set(ADVANCED.map((a) => a.group))];
+      body = groups.map((g) => `<div class="s-group">${esc(g)}</div><div class="s-items">${p.adv.filter((x) => x.group === g).map(row).join("")}</div>`).join("");
+    } else {
+      body = `<div class="s-items">${p.weeks[f.week - 1].items.map(row).join("")}</div>`;
+    }
     $app.innerHTML = `
       <section class="staff" data-view="form">
         <div class="s-head">
@@ -210,21 +235,16 @@ function renderSessionForm(id) {
           <input id="date" type="date" value="${f.date}">
         </div>
 
-        <div class="s-label">주차</div>
         <div class="s-weekbtns">${p.weeks.map((x) => `
           <button class="${x.no === f.week ? "on" : ""} ${x.complete ? "done" : ""}" data-w="${x.no}">${x.no}주차${x.complete ? " ✓" : ""}</button>`).join("")}
+          <button class="adv ${f.week === 0 ? "on" : ""}" data-w="0">심화</button>
         </div>
 
         <div class="s-label">배운 내용 체크</div>
-        <div class="s-items">${w.items.map((x) => `
-          <label class="s-item ${x.done ? "was" : ""}">
-            <input type="checkbox" data-k="${x.key}" ${x.done || f.checked.has(x.key) ? "checked" : ""} ${x.done ? "disabled" : ""}>
-            <span>${esc(x.title)}</span>${x.done ? `<small>${md(x.date)} 완료</small>` : ""}
-          </label>`).join("")}
-        </div>
+        ${body}
 
         <div class="s-label">메모</div>
-        <textarea id="memo" placeholder="추가로 배운 것, 특이사항">${esc(f.memo)}</textarea>
+        <textarea id="memo" placeholder="${f.week === 0 ? "목록에 없는 것을 배웠으면 여기에 적어주세요" : "추가로 배운 것, 특이사항"}">${esc(f.memo)}</textarea>
 
         <p class="s-msg" id="msg"></p>
         <button class="s-btn primary wide" id="save">저장</button>
@@ -232,18 +252,23 @@ function renderSessionForm(id) {
 
     const keep = () => { f.date = document.getElementById("date").value; f.memo = document.getElementById("memo").value; };
     document.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { keep(); f.week = +b.dataset.w; draw(); }));
-    document.querySelectorAll("[data-k]").forEach((b) => (b.onchange = () => { b.checked ? f.checked.add(b.dataset.k) : f.checked.delete(b.dataset.k); }));
+    document.querySelectorAll("[data-k]").forEach((b) => (b.onchange = () => { b.checked ? f.on.add(b.dataset.k) : f.on.delete(b.dataset.k); }));
     document.getElementById("cancel").onclick = () => renderStudent(s.id);
     document.getElementById("save").onclick = () => {
       keep();
-      if (!f.date) return (document.getElementById("msg").textContent = "날짜를 넣어주세요");
-      if (!f.checked.size && !f.memo.trim()) return (document.getElementById("msg").textContent = "배운 내용을 체크하거나 메모를 남겨주세요");
-      // 여러 주차를 체크했으면 가장 앞 주차로 기록
-      const weeks = [...f.checked].map((k) => +/^w(\d+):/.exec(k)[1]);
-      addSession({ studentId: s.id, date: f.date, week: weeks.length ? Math.min(...weeks) : f.week, checked: [...f.checked], memo: f.memo.trim() });
-      toast("저장했어요");
+      const checked = [...f.on].filter((k) => !before.has(k));
+      const unchecked = [...before].filter((k) => !f.on.has(k));
+      const msg = (t) => (document.getElementById("msg").textContent = t);
+      if (!f.date) return msg("날짜를 넣어주세요");
+      if (!checked.length && !unchecked.length && !f.memo.trim()) return msg("배운 내용을 체크하거나 메모를 남겨주세요");
+      if (unchecked.length && !confirm(`이미 체크된 ${unchecked.length}개를 체크 취소할까요?\n${unchecked.map((k) => "· " + itemTitle(s, k)).join("\n")}`)) return;
+      // 기록할 주차: 체크한 주차 중 가장 앞 / 심화만 했으면 0
+      const weeks = [...checked, ...unchecked].filter((k) => k.startsWith("w")).map((k) => +/^w(\d+):/.exec(k)[1]);
+      const week = weeks.length ? Math.min(...weeks) : [...checked, ...unchecked].length ? 0 : f.week;
+      addSession({ studentId: s.id, date: f.date, week, checked, unchecked, memo: f.memo.trim() });
+      const nowDone = progressOf(getStudent(s.id)).finished;
+      toast(!p.finished && nowDone ? "🎉 6주 과정을 모두 마쳤어요 — 수강완료로 옮겼어요" : "저장했어요");
       renderStudent(s.id);
-      window.scrollTo(0, 0);
       if (sheetEnabled()) syncNow().then(afterSync);
     };
   };
@@ -358,7 +383,7 @@ function downloadCsvs() {
   const sess = db.sessions.filter((c) => byId[c.studentId]).sort((a, b) => a.date.localeCompare(b.date));
   setTimeout(() => save(`수업기록_${day}.csv`, toCsv([
     ["수업일", "이름", "태어난 해", "주차", "배운 내용", "메모"],
-    ...sess.map((c) => { const s = byId[c.studentId]; return [c.date, cellSafe(s.name), s.birthYear || "", `${c.week}주차`, sessionText(s, c), cellSafe(c.memo || "")]; }),
+    ...sess.map((c) => { const s = byId[c.studentId]; return [c.date, cellSafe(s.name), s.birthYear || "", weekLabel(c.week), sessionText(s, c), cellSafe(c.memo || "")]; }),
   ])), 400);
 }
 

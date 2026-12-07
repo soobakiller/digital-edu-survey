@@ -12,7 +12,9 @@ const abilities = (list) => Object.fromEntries(
     .map((q, i) => [q, list[i]]).filter(([, v]) => v)
 );
 
-/* lessons: [며칠 전, 주차, 체크한 내용("all" 또는 그 주차 항목 번호 [0, 1…]), 메모] */
+/* lessons: [며칠 전, 주차, 체크한 내용, 메모]
+ *   주차 1~6: 체크한 내용 = "all" 또는 그 주차 항목 번호 [0, 1…]
+ *   주차 0(심화): 체크한 내용 = ADVANCED id 목록 ["X1"] */
 const SAMPLE_PEOPLE = [
   {
     name: "김영희", birthYear: "1952", consent: true, surveyDaysAgo: 14,
@@ -67,7 +69,7 @@ const SAMPLE_PEOPLE = [
   },
   {
     name: "정옥순", birthYear: "1946", consent: true, surveyDaysAgo: 30,
-    story: "6주 과정 모두 마침 — 한 주차를 두 번에 나눠 배운 기록 있음",
+    story: "6주 과정 수료 후 심화 교육 중",
     answers: {
       Q1: 4, Q2: [13, 6], Q3: [7, 2], Q4: { pick: 13, text: "" }, Q5: 1,
       ...abilities(["can", "can", "can", "can", "can", "can", "can", "can", "help", "can", "help", "help", "help", "help", "cannot"]),
@@ -80,6 +82,7 @@ const SAMPLE_PEOPLE = [
       [13, 4, "all", ""],
       [10, 5, "all", ""],
       [3, 6, "all", "미션 성공: 가짜 택배 문자 보고 바로 지우고 차단까지 하심. 수료!"],
+      [1, 0, ["X1"], "수료 후 심화로 오심. 가족 단톡방 알림 끄기 배움. 다음엔 사진 꾸미기 원하심."],
     ],
   },
   {
@@ -128,8 +131,8 @@ function loadSampleData() {
 
     const done = {};
     p.lessons.forEach(([ago, week, which, memo], j) => {
-      const items = weekItems(plan.weeks[week - 1], week);
-      const checked = (which === "all" ? items : which.map((k) => items[k])).map((x) => x.key);
+      const items = week === 0 ? [] : weekItems(plan.weeks[week - 1], week);
+      const checked = week === 0 ? which.map((x) => `adv:${x}`) : (which === "all" ? items : which.map((k) => items[k])).map((x) => x.key);
       const d = daysAgo(ago, 10 + (j % 3));
       checked.forEach((k) => (done[k] = localDay(d)));
       db.sessions.push({ id: `c_test_${i + 1}_${j + 1}`, studentId: id, date: localDay(d), week, checked, memo,

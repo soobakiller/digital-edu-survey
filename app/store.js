@@ -5,7 +5,7 @@
  *
  * 학생  : { id, name, birthYear, consent, createdAt, updatedAt, survey: { date, answers, plan }, synced }
  *         done: { "w1:A1": "체크한 날", ... }  ← 주차별 배울 내용 체크
- * 수업  : { id, studentId, date(YYYY-MM-DD), week, checked[], memo, createdAt, synced }
+ * 수업  : { id, studentId, date(YYYY-MM-DD), week(0 = 심화), checked[], unchecked[], memo, createdAt, synced }
  * ========================================================= */
 
 const DB_KEY = "digital_edu_db_v3";
@@ -103,23 +103,13 @@ function addSession(data) {
   if (s) {
     s.done = s.done || {};
     (c.checked || []).forEach((k) => { if (!s.done[k]) s.done[k] = c.date; });
+    (c.unchecked || []).forEach((k) => { delete s.done[k]; });      // 잘못 체크한 것 바로잡기
     s.updatedAt = nowIso();
     s.synced = false;
     if (s.test) c.test = true;
   }
   saveDb(db);
   return c;
-}
-/* 진행표에서 바로 체크/해제 (기록을 고칠 때) */
-function setDone(studentId, key, on) {
-  const db = loadDb();
-  const s = db.students.find((x) => x.id === studentId);
-  if (!s) return;
-  s.done = s.done || {};
-  if (on) s.done[key] = s.done[key] || todayStr(); else delete s.done[key];
-  s.updatedAt = nowIso();
-  s.synced = false;
-  saveDb(db);
 }
 function lastVisitOf(student) {
   const list = loadDb().sessions.filter((c) => c.studentId === student.id);
@@ -134,6 +124,8 @@ function weekItems(w, no) {
   return w.modules.map((id) => ({ key: `w${no}:${id}`, title: MODULE_BY_ID[id].title + (w.type === "practice" ? " (다시 연습)" : "") }));
 }
 function weekTitle(w, no) { return weekItems(w, no || 1).map((x) => x.title).join(" + "); }
+/* 심화 교육 목록: [{ key, title, ...ADVANCED 항목 }] */
+function advItems() { return ADVANCED.map((a) => ({ ...a, key: `adv:${a.id}` })); }
 
 /* 주차별 체크 현황. 현재 주차 = 아직 다 체크하지 않은 첫 주차 (모두 끝났으면 null) */
 function progressOf(student) {
@@ -146,7 +138,8 @@ function progressOf(student) {
   const cur = weeks.find((w) => !w.complete);
   const total = weeks.reduce((n, w) => n + w.items.length, 0);
   const checked = weeks.reduce((n, w) => n + w.items.filter((x) => x.done).length, 0);
-  return { weeks, current: cur ? cur.no : null, sessions: sessionsOf(student.id), total, checked };
+  const adv = advItems().map((x) => ({ ...x, done: !!done[x.key], date: done[x.key] || "" }));
+  return { weeks, current: cur ? cur.no : null, finished: !cur, adv, sessions: sessionsOf(student.id), total, checked };
 }
 
 /* 예전 방식(결과 ✅🔸❌)으로 남은 기록이 있으면 체크로 바꿔 읽음 */
@@ -164,13 +157,14 @@ function doneOf(student) {
 /* 다음에 할 것: 현재 주차에서 아직 체크 안 한 내용 */
 function nextTodoOf(student) {
   const p = progressOf(student);
-  if (!p.current) return { text: "6주 과정 끝", week: null, items: [] };
+  if (!p.current) return { text: "6주 과정 수료 — 심화 교육", week: null, items: [] };
   const items = p.weeks[p.current - 1].items.filter((x) => !x.done);
   return { text: `${p.current}주차: ${items.map((x) => x.title).join(", ")}`, week: p.current, items };
 }
 
 /* 표시용: 'w3:E5' → '카톡 영상통화' */
 function itemTitle(student, key) {
+  if (key.startsWith("adv:")) { const a = ADVANCED.find((x) => `adv:${x.id}` === key); return a ? `[심화] ${a.title}` : key; }
   const m = /^w(\d+):/.exec(key);
   const no = m ? +m[1] : 0;
   const hit = weekItems(student.survey.plan.weeks[no - 1], no).find((x) => x.key === key);
@@ -275,7 +269,7 @@ function sessionPayload(c) {
     action: "addSession",
     session,
     summary: s ? studentSummary(s) : null,
-    display: { name: s ? s.name : "", checked: s ? (c.checked || []).map((k) => itemTitle(s, k)).join(", ") : "" },
+    display: { name: s ? s.name : "", checked: s ? [...(c.checked || []).map((k) => itemTitle(s, k)), ...(c.unchecked || []).map((k) => `(체크 취소) ${itemTitle(s, k)}`)].join(", ") : "" },
   };
 }
 
