@@ -1,0 +1,465 @@
+/* =========================================================
+ * 📅 예약표 (선생님 화면)
+ *  - 달력(월~금)에 '몇 시 · 누구 · 무슨 교육'을 적어 두는 표
+ *  - 이름을 치면 등록된 어르신이 바로 검색돼서 고를 수 있음 (등록 안 된 분도 이름만 적으면 됨)
+ *  - 행사·휴무가 있는 날은 '막은 날'로 빨갛게 칠하고 예약을 받지 않음 (공휴일은 자동)
+ *
+ * 저장: { bookings: [...], blocks: [...] }
+ *  예약   : { id, date, time "14:30", end "", people: [{ name, studentId? }], what, memo, canceled, seriesId?,
+ *            updatedAt, synced, deleted?, test? }
+ *  막은 날: { id "blk_YYYY-MM-DD", date, reason, updatedAt, synced, deleted?, test? }
+ *  지우기는 deleted 표시로 남겨 둠 → 다른 기기에도 '지워졌다'가 전달됨
+ * ========================================================= */
+
+const SCHED_KEY = "digital_edu_schedule_v1";
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+const WHAT_PRESETS = ["스마트폰 교육", "휴대폰 교육", "컴퓨터 교육", "스마트폰/컴퓨터 교육", "스마트폰 심화 강의"];
+
+/* 날짜가 바뀌지 않는 공휴일 (음력 공휴일·대체공휴일은 '막은 날'로 직접 칠해 주세요) */
+const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-05": "어린이날", "06-06": "현충일", "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "크리스마스" };
+
+/* ---------- 저장 ---------- */
+function loadSched() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SCHED_KEY));
+    if (s && s.bookings) return { bookings: s.bookings, blocks: s.blocks || [] };
+  } catch {}
+  return { bookings: [], blocks: [] };
+}
+function saveSched(s) { localStorage.setItem(SCHED_KEY, JSON.stringify(s)); }
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parseDay = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return ymd(d); };
+const dow = (s) => parseDay(s).getDay();
+/* 14:30 → 2:30 (표에서 보던 모양) */
+const fmtTime = (t) => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return `${h > 12 ? h - 12 : h}:${String(m).padStart(2, "0")}`; };
+const dayLabel = (s) => { const d = parseDay(s); return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAY[d.getDay()]})`; };
+
+function bookingsOn(date) {
+  return loadSched().bookings.filter((b) => b.date === date && !b.deleted)
+    .sort((a, b) => a.time.localeCompare(b.time) || (a.updatedAt || "").localeCompare(b.updatedAt || ""));
+}
+/* 그날 막혀 있으면 { reason, holiday } / 아니면 null */
+function blockOf(date) {
+  const b = loadSched().blocks.find((x) => x.date === date && !x.deleted);
+  if (b) return { reason: b.reason || "예약 불가", holiday: false };
+  const h = FIXED_HOLIDAYS[date.slice(5)];
+  return h ? { reason: h, holiday: true } : null;
+}
+
+function touchItem(list, item) {
+  const i = list.findIndex((x) => x.id === item.id);
+  const next = { ...(i >= 0 ? list[i] : {}), ...item, updatedAt: nowIso(), synced: false };
+  if (i >= 0) list[i] = next; else list.push(next);
+  return next;
+}
+function saveBooking(b) {
+  const s = loadSched();
+  const out = touchItem(s.bookings, { id: b.id || uid("r"), ...b });
+  saveSched(s);
+  return out;
+}
+function deleteBookings(ids) {
+  const s = loadSched();
+  ids.forEach((id) => { const b = s.bookings.find((x) => x.id === id); if (b) touchItem(s.bookings, { id, deleted: true }); });
+  saveSched(s);
+}
+function setBlock(date, reason) {
+  const s = loadSched();
+  touchItem(s.blocks, { id: `blk_${date}`, date, reason, deleted: false });
+  saveSched(s);
+}
+function clearBlock(date) {
+  const s = loadSched();
+  if (s.blocks.some((x) => x.id === `blk_${date}`)) { touchItem(s.blocks, { id: `blk_${date}`, deleted: true }); saveSched(s); }
+}
+
+/* 사람 이름 표시: "노단임, 김경준님" */
+const peopleText = (b) => (b.people || []).length ? b.people.map((p) => p.name).join(", ") + "님" : "";
+function bookingText(b) {
+  return [fmtTime(b.time) + (b.end ? `-${fmtTime(b.end)}` : ""), peopleText(b), b.what, b.memo ? `(${b.memo})` : ""].filter(Boolean).join(" ");
+}
+
+/* 어르신 기록 화면에 보여줄 앞으로의 예약 */
+function upcomingBookingsOf(student) {
+  const today = todayStr();
+  const sameName = loadDb().students.filter((x) => x.name === student.name).length === 1;
+  return loadSched().bookings.filter((b) => !b.deleted && !b.canceled && b.date >= today &&
+    (b.people || []).some((p) => p.studentId === student.id || (!p.studentId && sameName && p.name === student.name)))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+
+/* 이름 검색: 등록된 어르신 + 예약에만 적힌 이름 */
+function personSuggestions(q, exclude) {
+  const k = q.replace(/\s/g, "");
+  if (!k) return [];
+  const out = [];
+  loadDb().students.forEach((s) => { if ((s.name || "").replace(/\s/g, "").includes(k)) out.push({ name: s.name, studentId: s.id, birthYear: s.birthYear || "" }); });
+  const known = new Set(out.map((p) => p.name));
+  loadSched().bookings.forEach((b) => (b.people || []).forEach((p) => {
+    if (!p.studentId && !known.has(p.name) && p.name.replace(/\s/g, "").includes(k)) { known.add(p.name); out.push({ name: p.name }); }
+  }));
+  return out.filter((p) => !exclude.some((e) => (p.studentId ? e.studentId === p.studentId : !e.studentId && e.name === p.name))).slice(0, 6);
+}
+
+/* ---------- 시트 연동 ---------- */
+function schedPendingCount() {
+  const s = loadSched();
+  return [...s.bookings, ...s.blocks].filter((x) => !x.synced && !x.test).length;
+}
+async function pushSchedule() {
+  const s = loadSched();
+  const strip = ({ synced, ...x }) => x;
+  const bookings = s.bookings.filter((x) => !x.synced && !x.test);
+  const blocks = s.blocks.filter((x) => !x.synced && !x.test);
+  if (!bookings.length && !blocks.length) return 0;
+  await sheetPost({
+    action: "saveSchedule",
+    bookings: bookings.map((b) => ({ ...strip(b), display: { weekday: WEEKDAY[dow(b.date)], people: (b.people || []).map((p) => p.name).join(", ") } })),
+    blocks: blocks.map(strip),
+  });
+  // 보내는 사이에 또 고친 것은 다음에 다시 보냄
+  const now = loadSched();
+  const sent = new Map([...bookings, ...blocks].map((x) => [x.id, x.updatedAt]));
+  [...now.bookings, ...now.blocks].forEach((x) => { if (sent.get(x.id) === x.updatedAt) x.synced = true; });
+  saveSched(now);
+  return bookings.length + blocks.length;
+}
+/* 시트 것과 합치기: 이 기기에 안 보낸 변경이 있으면 기기 것 유지, 아니면 더 최근 것 */
+function mergeSchedule(remote) {
+  if (!remote) return 0;
+  const s = loadSched();
+  let n = 0;
+  [["bookings", remote.bookings], ["blocks", remote.blocks]].forEach(([k, list]) => (list || []).forEach((r) => {
+    const i = s[k].findIndex((x) => x.id === r.id);
+    if (i < 0) { s[k].push({ ...r, synced: true }); n++; }
+    else if (s[k][i].synced && (r.updatedAt || "") > (s[k][i].updatedAt || "")) { s[k][i] = { ...r, synced: true }; n++; }
+  }));
+  saveSched(s);
+  return n;
+}
+
+/* =========================================================
+ * 화면 1: 달력 (월~금)
+ * ========================================================= */
+let schedMonth = null;     // "YYYY-MM"
+let schedQuery = "";
+
+function renderSchedule() {
+  if (!staffUnlocked) return openStaff();
+  stopSpeak();
+  if (!schedMonth) schedMonth = todayStr().slice(0, 7);
+  const [y, m] = schedMonth.split("-").map(Number);
+  const first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
+  // 첫 평일이 있는 주의 월요일부터, 마지막 날이 있는 주까지
+  const start = new Date(first);
+  while (start.getDay() === 0 || start.getDay() === 6) start.setDate(start.getDate() + 1);
+  start.setDate(start.getDate() - (start.getDay() - 1));
+  const weeks = [];
+  for (let d = new Date(start); d <= last; d.setDate(d.getDate() + 7)) {
+    weeks.push([0, 1, 2, 3, 4].map((i) => { const x = new Date(d); x.setDate(x.getDate() + i); return ymd(x); }));
+  }
+  const today = todayStr();
+  const q = schedQuery.replace(/\s/g, "");
+  const hit = (b) => q && (b.people || []).some((p) => p.name.replace(/\s/g, "").includes(q));
+
+  const cell = (date) => {
+    if (+date.slice(5, 7) !== m) return `<div class="c-cell out"></div>`;
+    const blk = blockOf(date);
+    const list = bookingsOn(date);
+    return `<button class="c-cell ${blk ? "blocked" : ""} ${date === today ? "today" : ""}" data-day="${date}">
+      <div class="c-num">${+date.slice(8)}</div>
+      ${blk ? `<div class="c-block">${esc(blk.reason)}</div>` : ""}
+      ${list.map((b) => `<div class="c-item ${b.canceled ? "canceled" : ""} ${hit(b) ? "hit" : q ? "dim" : ""}">- ${esc(bookingText(b))}</div>`).join("")}
+    </button>`;
+  };
+
+  // 이름 검색 결과: 이번 달 + 앞으로의 예약
+  const found = q ? loadSched().bookings.filter((b) => !b.deleted && hit(b) && (b.date.slice(0, 7) === schedMonth || b.date >= today))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) : [];
+
+  $app.innerHTML = `
+    <section class="staff s-cal" data-view="schedule">
+      <div class="s-head">
+        <button class="s-icon" id="back" title="목록">←</button>
+        <h1>예약표</h1>
+        <div class="c-month">
+          <button class="s-icon" id="prev" title="지난달">‹</button>
+          <b>${y}년 ${m}월</b>
+          <button class="s-icon" id="next" title="다음 달">›</button>
+          ${schedMonth !== today.slice(0, 7) ? `<button class="s-link" id="thism">이번 달</button>` : ""}
+        </div>
+        <button class="s-btn primary" id="add-today">＋ 오늘 예약</button>
+      </div>
+      <input id="sq" type="search" autocomplete="off" placeholder="🔍 이름으로 예약 찾기" value="${esc(schedQuery)}">
+      ${q ? `<div class="c-found">${found.length ? found.map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${esc(bookingText(b))}${b.canceled ? " (취소)" : ""}</button>`).join("") : `<span class="s-sub">예약이 없어요</span>`}</div>` : ""}
+      <div class="c-grid">
+        ${["월", "화", "수", "목", "금"].map((w) => `<div class="c-wd">${w}</div>`).join("")}
+        ${weeks.map((w) => w.map(cell).join("")).join("")}
+      </div>
+      <p class="s-sub s-hint">날짜를 누르면 예약을 넣거나 고칠 수 있어요. 행사·휴무 날은 날짜를 눌러 <b>🚫 이 날 막기</b>를 하면 빨갛게 표시되고 예약을 받지 않아요.</p>
+    </section>`;
+
+  const go = (delta) => { const d = new Date(y, m - 1 + delta, 1); schedMonth = ymd(d).slice(0, 7); renderSchedule(); };
+  document.getElementById("back").onclick = () => renderStaffHome();
+  document.getElementById("prev").onclick = () => go(-1);
+  document.getElementById("next").onclick = () => go(1);
+  const $t = document.getElementById("thism");
+  if ($t) $t.onclick = () => { schedMonth = today.slice(0, 7); renderSchedule(); };
+  document.getElementById("add-today").onclick = () => renderDay(today);
+  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
+  const $q = document.getElementById("sq");
+  $q.oninput = () => {
+    schedQuery = $q.value;
+    const pos = $q.selectionStart;
+    renderSchedule();
+    const n = document.getElementById("sq");
+    n.focus(); n.setSelectionRange(pos, pos);
+  };
+}
+
+/* =========================================================
+ * 화면 2: 하루 — 예약 넣기 / 고치기 / 취소 / 지우기 / 날 막기
+ * ========================================================= */
+function renderDay(date, editId = null) {
+  if (!staffUnlocked) return openStaff();
+  const blk = blockOf(date);
+  const list = bookingsOn(date);
+  const editing = editId ? list.find((b) => b.id === editId) : null;
+  const f = editing
+    ? { time: editing.time, end: editing.end || "", people: [...(editing.people || [])], what: editing.what || "", memo: editing.memo || "", repeat: "once" }
+    : { time: "", end: "", people: [], what: WHAT_PRESETS[0], memo: "", repeat: "once" };
+  const wkend = dow(date) === 0 || dow(date) === 6;
+
+  const draw = () => {
+    $app.innerHTML = `
+      <section class="staff" data-view="day" data-date="${date}">
+        <div class="s-head">
+          <button class="s-icon" id="back" title="예약표">←</button>
+          <button class="s-icon" id="dprev" title="전날">‹</button>
+          <h1>${+date.slice(5, 7)}월 ${+date.slice(8)}일 <small>${WEEKDAY[dow(date)]}요일</small></h1>
+          <button class="s-icon" id="dnext" title="다음 날">›</button>
+          <input id="jump" type="date" value="${date}">
+        </div>
+
+        ${blk ? `<div class="c-blockbar">🚫 ${esc(blk.reason)} — 예약을 받지 않는 날이에요</div>` : ""}
+
+        ${list.length ? `<div class="c-list">${list.map((b) => `
+          <div class="c-row ${b.canceled ? "canceled" : ""} ${b.id === editId ? "editing" : ""}">
+            <span class="t">${fmtTime(b.time)}${b.end ? `<small>~${fmtTime(b.end)}</small>` : ""}</span>
+            <span class="w">
+              ${(b.people || []).map((p) => p.studentId && getStudent(p.studentId) ? `<button class="s-link nm" data-stu="${p.studentId}">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`).join(", ")}${(b.people || []).length ? "님 " : ""}${esc(b.what || "")}
+              ${b.memo ? `<small>${esc(b.memo)}</small>` : ""}
+              ${b.canceled ? `<i class="c-tag">취소</i>` : ""}
+            </span>
+            <span class="a">
+              <button class="s-link" data-edit="${b.id}">고치기</button>
+              <button class="s-link" data-cancel="${b.id}">${b.canceled ? "취소 풀기" : "취소"}</button>
+              <button class="s-link del" data-del="${b.id}">지우기</button>
+            </span>
+          </div>`).join("")}</div>` : `<div class="s-empty">${blk ? "" : "아직 예약이 없어요"}</div>`}
+
+        ${blk || wkend ? "" : `
+        <div class="c-form">
+          <div class="s-label">${editing ? "예약 고치기" : "＋ 예약 넣기"}</div>
+          <div class="c-f-row">
+            <label>시간<input id="time" type="time" step="600" min="08:00" max="19:00" value="${f.time}"></label>
+            <label><span>끝 <small>(강의처럼 길 때만)</small></span><input id="end" type="time" step="600" value="${f.end}"></label>
+          </div>
+          <div class="c-f">누구 <small>이름을 치면 찾아줘요 · 여러 분이면 계속 추가</small>
+            <div class="c-people">
+              ${f.people.map((p, i) => `<span class="c-chip ${p.studentId ? "linked" : ""}">${esc(p.name)}${p.birthYear ? `<small>${esc(p.birthYear)}</small>` : ""}<button data-rm="${i}" title="빼기">×</button></span>`).join("")}
+              <input id="who" type="text" autocomplete="off" placeholder="${f.people.length ? "＋ 한 분 더" : "예: 김영희"}">
+            </div>
+            <div class="c-sugg" id="sugg"></div>
+          </div>
+          <div class="c-f">무슨 교육
+            <div class="c-presets">${WHAT_PRESETS.map((w) => `<button type="button" class="${f.what === w ? "on" : ""}" data-what="${esc(w)}">${esc(w)}</button>`).join("")}</div>
+            <input id="what" type="text" value="${esc(f.what)}">
+          </div>
+          <label class="c-f">메모 <small>예: 동행, 못 오실 수도 있음</small><input id="memo" type="text" value="${esc(f.memo)}"></label>
+          ${editing ? "" : `
+          <label class="c-f">반복
+            <select id="repeat">
+              <option value="once">한 번만</option>
+              <option value="month">매주 같은 요일 · 이번 달 끝까지</option>
+              <option value="4">매주 같은 요일 · 4번</option>
+              <option value="8">매주 같은 요일 · 8번</option>
+            </select>
+          </label>`}
+          <p class="s-msg" id="msg"></p>
+          <div class="s-row-btns">
+            <button class="s-btn primary" id="save">${editing ? "고친 내용 저장" : "예약 저장"}</button>
+            ${editing ? `<button class="s-btn" id="stop-edit">그만 고치기</button>` : ""}
+          </div>
+        </div>`}
+
+        ${wkend ? `<p class="s-sub">주말이에요.</p>` : `
+        <div class="c-blockbox">
+          ${blk && !blk.holiday ? `<button class="s-btn" id="unblock">막기 풀기</button>`
+            : blk ? `<span class="s-sub">공휴일은 자동으로 막혀요.</span>`
+            : `<input id="reason" type="text" placeholder="이유 (예: 복지관 행사, 휴관)"><button class="s-btn danger" id="block">🚫 이 날 막기</button>`}
+        </div>`}
+      </section>`;
+    bind();
+  };
+
+  const keep = () => {
+    const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
+    if (!document.getElementById("time")) return;
+    Object.assign(f, { time: v("time"), end: v("end"), what: v("what"), memo: v("memo"), repeat: v("repeat") || "once" });
+  };
+  /* 사람 추가: 등록된 어르신이 딱 한 분이면 자동으로 연결 */
+  const addPerson = (p) => {
+    if (!p.studentId) {
+      const same = loadDb().students.filter((s) => s.name === p.name);
+      if (same.length === 1) p = { name: same[0].name, studentId: same[0].id, birthYear: same[0].birthYear || "" };
+    }
+    if (!f.people.some((x) => (p.studentId ? x.studentId === p.studentId : x.name === p.name))) f.people.push(p);
+  };
+  const takeTyped = () => {
+    const $w = document.getElementById("who");
+    if (!$w) return;
+    $w.value.split(/[,，、]/).map((x) => x.trim()).filter(Boolean).forEach((name) => addPerson({ name }));
+    $w.value = "";
+  };
+
+  const bind = () => {
+    document.getElementById("back").onclick = () => { schedMonth = date.slice(0, 7); renderSchedule(); };
+    document.getElementById("dprev").onclick = () => renderDay(addDays(date, dow(date) === 1 ? -3 : -1));
+    document.getElementById("dnext").onclick = () => renderDay(addDays(date, dow(date) === 5 ? 3 : 1));
+    document.getElementById("jump").onchange = (e) => { if (e.target.value) renderDay(e.target.value); };
+    document.querySelectorAll("[data-stu]").forEach((b) => (b.onclick = () => renderStudent(b.dataset.stu)));
+    document.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => renderDay(date, b.dataset.edit)));
+    document.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => {
+      const x = list.find((y) => y.id === b.dataset.cancel);
+      saveBooking({ id: x.id, canceled: !x.canceled });
+      toast(x.canceled ? "취소를 풀었어요" : "취소로 표시했어요");
+      afterSchedChange(date, editId);
+    }));
+    document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => {
+      const x = list.find((y) => y.id === b.dataset.del);
+      if (!confirm(`${fmtTime(x.time)} ${peopleText(x)} ${x.what} 예약을 지울까요?`)) return;
+      const ids = [x.id];
+      const later = x.seriesId ? loadSched().bookings.filter((y) => y.seriesId === x.seriesId && !y.deleted && y.date > x.date) : [];
+      if (later.length && confirm(`매주 반복으로 넣은 이후 예약 ${later.length}건(${later.map((y) => dayLabel(y.date)).join(", ")})도 같이 지울까요?\n[취소]를 누르면 이 날 것만 지워요.`)) ids.push(...later.map((y) => y.id));
+      deleteBookings(ids);
+      toast(`${ids.length}건 지웠어요`);
+      afterSchedChange(date, null);
+    }));
+
+    const $block = document.getElementById("block");
+    if ($block) $block.onclick = () => {
+      const reason = document.getElementById("reason").value.trim() || "예약 불가";
+      const live = list.filter((x) => !x.canceled);
+      if (live.length && !confirm(`이 날 예약이 ${live.length}건 있어요. 막아도 예약은 지워지지 않으니 따로 연락해 주세요.\n막을까요?`)) return;
+      setBlock(date, reason);
+      toast("이 날을 막았어요");
+      afterSchedChange(date, null);
+    };
+    const $unblock = document.getElementById("unblock");
+    if ($unblock) $unblock.onclick = () => { clearBlock(date); toast("막기를 풀었어요"); afterSchedChange(date, null); };
+
+    if (!document.getElementById("time")) return;
+    const $rep = document.getElementById("repeat");
+    if ($rep) $rep.value = f.repeat;
+    document.querySelectorAll("[data-what]").forEach((b) => (b.onclick = () => { keep(); f.what = b.dataset.what; draw(); }));
+    document.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); keep(); f.people.splice(+b.dataset.rm, 1); draw(); document.getElementById("who").focus(); }));
+
+    const $who = document.getElementById("who");
+    const $sugg = document.getElementById("sugg");
+    const showSugg = () => {
+      const list = personSuggestions($who.value, f.people);
+      $sugg.innerHTML = list.map((p, i) => `<button type="button" data-sg="${i}" class="${p.studentId ? "linked" : ""}">${esc(p.name)} ${p.birthYear ? `<small>${esc(p.birthYear)}</small>` : ""}${p.studentId ? "" : `<small>예약에만 있음</small>`}</button>`).join("")
+        + ($who.value.trim() && !list.some((p) => p.name === $who.value.trim()) ? `<button type="button" data-new="1">＋ "${esc($who.value.trim())}" 새 이름으로 넣기</button>` : "");
+      $sugg.querySelectorAll("[data-sg]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); keep(); addPerson(list[+b.dataset.sg]); $who.value = ""; draw(); document.getElementById("who").focus(); }));
+      const $n = $sugg.querySelector("[data-new]");
+      if ($n) $n.onclick = (e) => { e.preventDefault(); keep(); f.people.push({ name: $who.value.trim() }); $who.value = ""; draw(); document.getElementById("who").focus(); };
+    };
+    $who.oninput = showSugg;
+    $who.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault(); keep();
+        const first = $sugg.querySelector("[data-sg]");
+        // 검색 결과가 한 분뿐이면 그분을, 아니면 친 이름 그대로
+        if (first && $sugg.querySelectorAll("[data-sg]").length === 1) first.click();
+        else { takeTyped(); draw(); document.getElementById("who").focus(); }
+      } else if (e.key === "Backspace" && !$who.value && f.people.length) { keep(); f.people.pop(); draw(); document.getElementById("who").focus(); }
+    };
+
+    const $stop = document.getElementById("stop-edit");
+    if ($stop) $stop.onclick = () => renderDay(date);
+    document.getElementById("save").onclick = () => {
+      keep(); takeTyped();
+      const msg = (t) => (document.getElementById("msg").textContent = t);
+      if (!f.time) return msg("시간을 넣어주세요");
+      if (f.end && f.end <= f.time) return msg("끝나는 시간이 시작보다 늦어야 해요");
+      if (!f.people.length && !f.what) return msg("누구인지 또는 무슨 교육인지 넣어주세요");
+
+      // 같은 분이 그날 이미 예약돼 있으면 한 번 물어봄
+      const same = (p, q) => (p.studentId && q.studentId ? p.studentId === q.studentId : p.name === q.name);
+      const dup = list.filter((b) => b.id !== editId && !b.canceled && (b.people || []).some((p) => f.people.some((q) => same(p, q))));
+      if (dup.length && !confirm(`이 날 이미 예약이 있어요:\n${dup.map((b) => "· " + bookingText(b)).join("\n")}\n그래도 저장할까요?`)) return;
+
+      const data = { date, time: f.time, end: f.end, people: f.people.map(({ name, studentId }) => (studentId ? { name, studentId } : { name })), what: f.what, memo: f.memo };
+      if (editing) {
+        saveBooking({ id: editing.id, ...data });
+        toast("고쳤어요");
+        return afterSchedChange(date, null);
+      }
+      // 반복: 같은 요일로 매주. 막은 날은 건너뜀
+      const dates = [date];
+      if (f.repeat !== "once") {
+        for (let d = addDays(date, 7); ; d = addDays(d, 7)) {
+          if (f.repeat === "month" ? d.slice(0, 7) !== date.slice(0, 7) : dates.length >= +f.repeat) break;
+          dates.push(d);
+        }
+      }
+      const skipped = dates.slice(1).filter((d) => blockOf(d));
+      const seriesId = dates.length > 1 ? uid("ser") : undefined;
+      const test = f.people.some((p) => p.studentId && (getStudent(p.studentId) || {}).test) || undefined;
+      dates.filter((d) => d === date || !blockOf(d)).forEach((d) => saveBooking({ ...data, date: d, seriesId, test }));
+      const n = dates.length - skipped.length;
+      toast(n > 1 ? `${n}주 예약했어요${skipped.length ? ` (막은 날 ${skipped.map(dayLabel).join(", ")} 건너뜀)` : ""}` : "예약했어요");
+      afterSchedChange(date, null);
+    };
+  };
+
+  draw();
+  window.scrollTo(0, 0);
+  if (!editing && document.getElementById("time") && !list.length) document.getElementById("time").focus();
+}
+
+function afterSchedChange(date, editId) {
+  renderDay(date, editId);
+  if (sheetEnabled()) syncNow().then(afterSync);
+}
+
+/* ---------- 테스트 어르신용 예약 (이번 주·다음 주) ---------- */
+function loadSampleSchedule() {
+  clearSampleSchedule();
+  const s = loadSched();
+  const mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const day = (week, wd) => { const d = new Date(mon); d.setDate(d.getDate() + week * 7 + wd); return ymd(d); };
+  const t = nowIso();
+  const who = (...ids) => ids.map((i) => { const st = getStudent(`s_test_${i}`); return st ? { name: st.name, studentId: st.id } : null; }).filter(Boolean);
+  const add = (date, time, people, what, extra = {}) => s.bookings.push({ id: uid("r"), date, time, end: "", people, what, memo: "", canceled: false, updatedAt: t, synced: false, test: true, ...extra });
+  for (let w = 0; w < 3; w++) {
+    add(day(w, 1), "10:00", who(1), "스마트폰 교육", { seriesId: "ser_test_1" });
+    add(day(w, 2), "14:30", who(4), "스마트폰 교육", { seriesId: "ser_test_2" });
+    add(day(w, 0), "14:30", [], "스마트폰 심화 강의", { end: "17:00", seriesId: "ser_test_3" });
+  }
+  add(day(0, 3), "14:00", who(2, 3), "스마트폰 교육", { memo: "동행" });
+  add(day(0, 4), "11:00", who(5), "스마트폰 교육");
+  add(day(1, 0), "10:30", who(6), "스마트폰 교육", { canceled: true });
+  add(day(1, 3), "15:00", [{ name: "테스트손님" }], "컴퓨터 교육", { memo: "오실 수도 있고 못 오실 수도" });
+  s.blocks.push({ id: `blk_${day(1, 2)}`, date: day(1, 2), reason: "복지관 행사 (테스트)", updatedAt: t, synced: false, test: true });
+  saveSched(s);
+}
+function clearSampleSchedule() {
+  const s = loadSched();
+  s.bookings = s.bookings.filter((b) => !b.test);
+  s.blocks = s.blocks.filter((b) => !b.test);
+  saveSched(s);
+}

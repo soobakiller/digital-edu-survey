@@ -141,6 +141,7 @@ function loadSampleData() {
     db.students[db.students.length - 1].done = done;
   });
   saveDb(db);
+  loadSampleSchedule();
   return SAMPLE_PEOPLE.length;
 }
 
@@ -150,5 +151,6 @@ function clearSampleData() {
   db.students = db.students.filter((s) => !s.test);
   db.sessions = db.sessions.filter((c) => !c.test && !ids.has(c.studentId));
   saveDb(db);
+  clearSampleSchedule();
   return ids.size;
 }

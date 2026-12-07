@@ -9,6 +9,7 @@
  *  - 학생        : 한 분당 한 줄. 현재 주차·다음 수업에 할 것·마지막 방문 (인수인계용)
  *  - 수업기록    : 수업 한 번당 한 줄 (배운 내용 체크 + 메모). 메모는 시트에서 고쳐도 앱에 반영됨
  *  - 교육내용    : 기초·심화 교육 목록 (앱의 '📚 교육 내용'에서 고친 것). 보기용 — 고치는 건 앱에서
+ *  - 예약 / 막은 날 : 앱의 '📅 예약표' (보기용 — 고치는 건 앱에서). 지운 예약은 상태 '삭제'로 남음
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
  */
@@ -22,10 +23,14 @@ const SHEET_SUMMARY = '한눈에 보기';
 const SHEET_CURRICULUM = '교육내용';
 const SHEET_CURRICULUM_DATA = '교육내용_데이터';   // 앱이 읽는 원본 (고치지 마세요)
 const SHEET_WEEKS = '주차별 수업';
+const SHEET_BOOKINGS = '예약';
+const SHEET_BLOCKS = '막은 날';
 
 const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '진도(체크/전체)', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
 const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차', '배운 내용', '체크코드', '메모', '기록시각'];
 const S_DATA = STUDENT_HEADERS.length - 1;   // 데이터(JSON) 칸 위치 (0부터)
+const BOOKING_HEADERS = ['예약ID', '날짜', '요일', '시간', '끝', '누구', '무슨 교육', '메모', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
+const BLOCK_HEADERS = ['ID', '날짜', '이유', '상태', '수정시각'];
 
 /* ---------- 앱 → 시트 ---------- */
 function doPost(e) {
@@ -40,6 +45,7 @@ function doPost(e) {
       if (data.action === 'upsertStudent') upsertStudent_(ss, data);
       else if (data.action === 'addSession') addSession_(ss, data);
       else if (data.action === 'saveCurriculum') saveCurriculum_(ss, data);
+      else if (data.action === 'saveSchedule') saveSchedule_(ss, data);
       else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
       else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
     } finally {
@@ -56,7 +62,7 @@ function doGet(e) {
   const p = e.parameter || {};
   if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss) });
+  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss) });
   return json_({ ok: true, sheet: ss.getName() });
 }
 
@@ -141,6 +147,44 @@ function readCurriculum_(ss) {
   const raw = ss.getSheetByName(SHEET_CURRICULUM_DATA);
   if (!raw || raw.getLastRow() < 1) return null;
   try { return JSON.parse(raw.getRange(1, 1).getDisplayValue()); } catch (err) { return null; }
+}
+
+/* ---------- 예약표 ---------- */
+function saveSchedule_(ss, data) {
+  const bk = table_(ss, SHEET_BOOKINGS, BOOKING_HEADERS, 2);
+  (data.bookings || []).forEach((b) => {
+    if (newerInSheet_(bk, b.id, 9, b.updatedAt)) return;   // 다른 기기에서 더 최근에 고쳤으면 그대로 둠
+    const d = b.display || {};
+    const { display, ...raw } = b;
+    upsert_(bk, [b.id, b.date, d.weekday || '', b.time || '', b.end || '', d.people || '', b.what || '', b.memo || '',
+      b.deleted ? '삭제' : b.canceled ? '취소' : '', b.updatedAt || '', JSON.stringify(raw)]);
+  });
+  const bl = table_(ss, SHEET_BLOCKS, BLOCK_HEADERS, 2);
+  (data.blocks || []).forEach((b) => {
+    if (newerInSheet_(bl, b.id, 4, b.updatedAt)) return;
+    upsert_(bl, [b.id, b.date, b.reason || '', b.deleted ? '풀림' : '막음', b.updatedAt || '']);
+  });
+}
+function newerInSheet_(sh, id, col, updatedAt) {
+  const at = findRow_(sh, id);
+  return at > 0 && String(sh.getRange(at, col + 1).getDisplayValue()) > String(updatedAt || '');
+}
+function readSchedule_(ss) {
+  const out = { bookings: [], blocks: [] };
+  const bk = ss.getSheetByName(SHEET_BOOKINGS);
+  if (bk && bk.getLastRow() > 1) {
+    out.bookings = bk.getRange(2, 1, bk.getLastRow() - 1, BOOKING_HEADERS.length).getDisplayValues()
+      .filter((r) => r[0] && r[10])
+      .map((r) => { try { return JSON.parse(r[10]); } catch (err) { return null; } })
+      .filter(Boolean);
+  }
+  const bl = ss.getSheetByName(SHEET_BLOCKS);
+  if (bl && bl.getLastRow() > 1) {
+    out.blocks = bl.getRange(2, 1, bl.getLastRow() - 1, BLOCK_HEADERS.length).getDisplayValues()
+      .filter((r) => r[0] && r[1])
+      .map((r) => ({ id: r[0], date: r[1], reason: r[2], deleted: r[3] === '풀림', updatedAt: r[4] }));
+  }
+  return out;
 }
 
 /* ---------- 응답 원본 + 요약 탭 ---------- */

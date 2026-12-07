@@ -81,6 +81,7 @@ function afterSync(r) {
   if (v.dataset.view === "home") renderStaffHome(document.getElementById("q").value);
   if (v.dataset.view === "student") renderStudent(v.dataset.id);
   if (v.dataset.view === "curriculum" && !document.getElementById("edit")) renderCurriculum();
+  if (v.dataset.view === "schedule" && document.activeElement?.id !== "sq") renderSchedule();
 }
 
 /* =========================================================
@@ -96,6 +97,7 @@ function renderStaffHome(query = "") {
       <div class="s-bar">
         <input id="q" type="search" autocomplete="off" placeholder="🔍 이름 또는 태어난 해" value="${esc(query)}">
         <button class="s-btn primary" id="new">＋ 새 어르신</button>
+        <button class="s-btn" id="schedule">📅 예약표</button>
         <button class="s-btn" id="curriculum">📚 교육 내용</button>
         <button class="s-icon" id="settings" title="설정">⚙️</button>
         <button class="s-icon" id="lock" title="잠그기">🔒</button>
@@ -133,6 +135,7 @@ function renderStaffHome(query = "") {
 
   document.getElementById("new").onclick = () => renderStart({ fromStaff: true });
   document.getElementById("settings").onclick = renderStaffSettings;
+  document.getElementById("schedule").onclick = () => renderSchedule();
   document.getElementById("curriculum").onclick = () => renderCurriculum();
   document.getElementById("lock").onclick = lockStaff;
   const $s = document.getElementById("sync");
@@ -155,6 +158,7 @@ function renderStudent(id) {
   const last = lastVisitOf(s);
   const lastMemo = p.sessions.find((c) => (c.memo || "").trim());
   const advDone = p.adv.filter((x) => x.done);
+  const booked = upcomingBookingsOf(s);
   const mark = (x) => `<span class="s-mark ${x.done ? "on" : ""}">${x.done ? "✓" : ""}</span>`;
 
   $app.innerHTML = `
@@ -171,6 +175,7 @@ function renderStudent(id) {
         <div class="lbl">다음 수업</div>
         <div class="txt">${p.finished ? `<b>6주 과정 수료</b> · 원하시면 심화 교육` : `<b>${p.current}주차</b> ${next.items.map((x) => esc(x.title)).join(", ")}`}</div>
         ${lastMemo ? `<div class="memo">📝 ${md(lastMemo.date)} ${esc(lastMemo.memo)}</div>` : ""}
+        ${booked.length ? `<div class="memo">📅 다음 예약 ${booked.slice(0, 3).map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${fmtTime(b.time)}</button>`).join(" ")}</div>` : ""}
       </div>
       <button class="s-btn primary wide" id="log">✏️ 오늘 수업 기록</button>
 
@@ -196,6 +201,7 @@ function renderStudent(id) {
 
   document.getElementById("back").onclick = () => renderStaffHome();
   document.getElementById("log").onclick = () => renderSessionForm(s.id);
+  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
   document.getElementById("plan").onclick = () => renderResult(getStudent(s.id), {});
   document.getElementById("resurvey").onclick = () => {
     Object.assign(state, { name: s.name, birthYear: s.birthYear || "", fromStaff: true });
@@ -424,7 +430,7 @@ function renderStaffSettings() {
       </div>
 
       <h2>테스트 어르신</h2>
-      <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
+      <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분과 예약 몇 건 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
       <div class="s-row-btns">
         <button class="s-btn" id="sample-add">${nTest ? "처음 상태로 다시 넣기" : "넣기"}</button>
         ${nTest ? `<button class="s-btn danger" id="sample-del">지우기</button>` : ""}
