@@ -98,10 +98,11 @@ function sessionsOf(studentId) {
 function addSession(data) {
   const db = loadDb();
   const c = { id: uid("c"), createdAt: nowIso(), synced: false, ...data };
-  db.sessions.push(c);
   const s = db.students.find((x) => x.id === c.studentId);
+  // 예전 방식(✅🔸 결과)으로만 남은 진도는 지금 체크 목록으로 먼저 옮겨 둠 — 안 그러면 이전 체크가 사라짐
+  if (s && !s.done) s.done = { ...doneOf(s) };
+  db.sessions.push(c);
   if (s) {
-    s.done = s.done || {};
     (c.checked || []).forEach((k) => { if (!s.done[k]) s.done[k] = c.date; });
     (c.unchecked || []).forEach((k) => { delete s.done[k]; });      // 잘못 체크한 것 바로잡기
     s.updatedAt = nowIso();
