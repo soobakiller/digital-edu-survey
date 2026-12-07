@@ -6,17 +6,13 @@
  * - 수업 기록은 오늘 기준 며칠 전으로 날짜를 만들고, 주차·배운 내용은 계산된 계획을 따라감
  * ========================================================= */
 
-const T_MAIN = "박지수";      // 담당 선생님
-const T_SUB = "이민호";       // 대체 선생님
-
 /* 능력 문항 답: Q6~Q20 순서대로 (null = 묻지 않음) */
 const abilities = (list) => Object.fromEntries(
   ["Q6", "Q7", "Q8", "Q9", "Q10", "Q11", "Q12", "Q13", "Q14", "Q15", "Q16", "Q17", "Q18", "Q19", "Q20"]
     .map((q, i) => [q, list[i]]).filter(([, v]) => v)
 );
 
-/* lessons: [며칠 전, 결과, 메모, 다음에 할 것(비우면 자동), 선생님]
- * 주차는 결과에 따라 자동으로 진행 (✅·🔸 → 다음 주차, ❌ → 같은 주차 다시) */
+/* lessons: [며칠 전, 주차, 체크한 내용("all" 또는 그 주차 항목 번호 [0, 1…]), 메모] */
 const SAMPLE_PEOPLE = [
   {
     name: "김영희", birthYear: "1952", consent: true, surveyDaysAgo: 14,
@@ -26,14 +22,14 @@ const SAMPLE_PEOPLE = [
       ...abilities(["can", "help", "unknown", "can", "help", "help", "help", "cannot", "unknown", "help", "cannot", "can", "unknown", "notneeded", "help"]),
     },
     lessons: [
-      [12, "ok", "받침 넣기를 어려워하셨지만 이름 쓰기 성공. 글씨 크기도 최대로 바꿔 드림.", "", T_MAIN],
-      [9, "helped", "카톡 답장은 도와드려서 성공. 채팅방 찾아 들어가기를 헷갈려 하심.", "", T_MAIN],
-      [5, "ok", "사진 찍고 갤러리에서 찾기 혼자 하심. 손녀 사진 보여주시며 기뻐하심.", "", T_SUB],
+      [12, 1, "all", "받침 넣기를 어려워하셨지만 이름 쓰기 성공. 글씨 크기도 최대로 바꿔 드림."],
+      [9, 2, "all", "카톡 답장 성공. 채팅방 찾아 들어가기를 헷갈려 하셔서 다음에 5분 복습."],
+      [5, 3, "all", "사진 찍고 갤러리에서 찾기 혼자 하심. 손녀 사진 보여주시며 기뻐하심."],
     ],
   },
   {
     name: "박철수", birthYear: "1948", consent: true, surveyDaysAgo: 10,
-    story: "왕초보 — 앱 열기·글자 입력부터. 1주차를 한 번 다시 함",
+    story: "왕초보 — 기본 조작부터. 1주차를 두 번 만에 마침",
     answers: {
       Q1: 0, Q2: [0], Q3: [0, 7], Q4: { pick: 0, text: "" }, Q5: 0,
       // Q6·Q7이 '못 함'이라 Q11~Q19는 묻지 않음 (실제 설문과 동일)
@@ -41,8 +37,8 @@ const SAMPLE_PEOPLE = [
       checks: { T1: "helped" },
     },
     lessons: [
-      [8, "retry", "화면 켜기·잠금 풀기에서 시간이 많이 걸림. 손 떨림 있으셔서 길게 누르기가 어려움.", "1주차 다시: 화면 켜기, 잠금 풀기 천천히 반복", T_MAIN],
-      [4, "ok", "잠금 풀기 혼자 하심. 집에서 하루 3번 연습하셨다고 함.", "", T_MAIN],
+      [8, 1, [], "화면 켜기·잠금 풀기에서 시간이 많이 걸림. 손 떨림 있으셔서 길게 누르기가 어려움. 다음에 1주차 다시."],
+      [4, 1, "all", "잠금 풀기 혼자 하심. 집에서 하루 3번 연습하셨다고 함."],
     ],
   },
   {
@@ -56,33 +52,34 @@ const SAMPLE_PEOPLE = [
   },
   {
     name: "최만복", birthYear: "1950", consent: true, surveyDaysAgo: 24,
-    story: "직접 말한 목표(손주와 영상통화), 카톡을 모름 — 5주차, 대체 선생님이 이어받음",
+    story: "직접 말한 목표(손주와 영상통화), 카톡을 모름 — 5주차, 메모가 많은 분",
     answers: {
       Q1: 0, Q2: [0, 4], Q3: [5], Q4: { pick: null, text: "손주랑 영상통화하기" }, Q5: 0,
       ...abilities(["can", "help", "can", "can", "help", "can", "unknown", null, null, "can", "help", "can", "unknown", "notneeded", "can"]),
     },
     lessons: [
-      [22, "ok", "", "", T_MAIN],
-      [19, "ok", "카톡 설치는 아드님이 해두셨음. 친구 목록 보는 법 알려드림.", "", T_MAIN],
-      [15, "helped", "영상통화 버튼 위치를 자꾸 잊으심. 스티커로 표시해 드림.", "", T_MAIN],
-      [12, "retry", "가짜 택배 문자 예시에서 링크를 누르려고 하심. 다음에 같은 내용 다시.", "4주차 다시: 사기 문자 구별 연습부터", T_MAIN],
-      [5, "ok", "가짜 문자 골라내기 성공. 박지수 선생님 휴가로 대신 진행함.", "5주차: 앱 설치하고 지우기 + 영상통화 5분 복습 (박지수 선생님 복귀 전까지 이민호가 진행)", T_SUB],
+      [22, 1, "all", ""],
+      [19, 2, "all", "카톡 설치는 아드님이 해두셨음. 친구 목록 보는 법도 알려드림."],
+      [15, 3, "all", "영상통화 버튼 위치를 자꾸 잊으심. 스티커로 표시해 드림. 다음에 5분 복습."],
+      [12, 4, [], "가짜 택배 문자 예시에서 링크를 누르려고 하심. 다음에 4주차 다시."],
+      [5, 4, "all", "가짜 문자 골라내기 성공. 추가로 영상통화 복습함 — 이제 혼자 거심."],
     ],
   },
   {
     name: "정옥순", birthYear: "1946", consent: true, surveyDaysAgo: 30,
-    story: "6주 과정 모두 마침 — 수료 화면 테스트용",
+    story: "6주 과정 모두 마침 — 한 주차를 두 번에 나눠 배운 기록 있음",
     answers: {
       Q1: 4, Q2: [13, 6], Q3: [7, 2], Q4: { pick: 13, text: "" }, Q5: 1,
       ...abilities(["can", "can", "can", "can", "can", "can", "can", "can", "help", "can", "help", "help", "help", "help", "cannot"]),
     },
     lessons: [
-      [28, "ok", "", "", T_MAIN],
-      [24, "helped", "스팸 차단 설정은 따님 폰과 기종이 달라 헷갈려 하심.", "", T_MAIN],
-      [21, "ok", "", "", T_MAIN],
-      [17, "ok", "", "", T_MAIN],
-      [10, "ok", "", "", T_SUB],
-      [3, "ok", "미션 성공: 가짜 택배 문자 보고 바로 지우고 차단까지 하심. 수료!", "", T_MAIN],
+      [28, 1, [0], "알람 맞추기 성공. 영상통화는 시간이 모자라 다음에."],
+      [24, 1, [1], "영상통화 성공. 추가로 스팸 차단 설정 미리 보여드림."],
+      [21, 2, "all", "스팸 차단 설정은 따님 폰과 기종이 달라 헷갈려 하심."],
+      [17, 3, "all", ""],
+      [13, 4, "all", ""],
+      [10, 5, "all", ""],
+      [3, 6, "all", "미션 성공: 가짜 택배 문자 보고 바로 지우고 차단까지 하심. 수료!"],
     ],
   },
   {
@@ -93,7 +90,7 @@ const SAMPLE_PEOPLE = [
       ...abilities(["can", "can", "notneeded", "can", "can", "can", "can", "can", "help", "can", "can", "can", "help", "help", "help"]),
     },
     lessons: [
-      [43, "ok", "사기 문자 구별은 잘 하심. 은행 앱 설치는 다음 시간에.", "", T_MAIN],
+      [43, 1, "all", "사기 문자 구별은 잘 하심. 은행 앱 설치는 다음 시간에."],
     ],
   },
   {
@@ -104,7 +101,7 @@ const SAMPLE_PEOPLE = [
       ...abilities(["can", "help", "can", "can", "can", "notneeded", "help", "notneeded", "notneeded", "can", "cannot", "can", "cannot", "help", "unknown"]),
     },
     lessons: [
-      [3, "helped", "성함 밝히기 원치 않으심. 자판은 익숙하신데 띄어쓰기·글자 지우기를 어려워하심.", "", T_SUB],
+      [3, 1, [], "성함 밝히기 원치 않으심. 자판은 익숙하신데 띄어쓰기·글자 지우기를 어려워하심. 다음에 1주차 이어서."],
     ],
   },
 ];
@@ -129,19 +126,16 @@ function loadSampleData() {
     db.students.push({ id, name: p.name, birthYear: p.birthYear, consent: p.consent, createdAt: t, updatedAt: t,
       survey: { date: t, answers: p.answers, plan }, synced: false, test: true, story: p.story });
 
-    let week = 1;
-    p.lessons.forEach(([ago, result, memo, next, teacher], j) => {
-      const w = plan.weeks[week - 1];
-      const nw = plan.weeks[week];
-      const auto = result === "retry" ? `${week}주차 다시: ${weekTitle(w)}`
-        : result === "helped" ? (nw ? `${week}주차 복습 5분 → ${week + 1}주차: ${weekTitle(nw)}` : `${weekTitle(w)} 한 번 더 복습`)
-        : (nw ? `${week + 1}주차: ${weekTitle(nw)}` : "6주 과정 마무리 — 다음 과정 안내");
+    const done = {};
+    p.lessons.forEach(([ago, week, which, memo], j) => {
+      const items = weekItems(plan.weeks[week - 1], week);
+      const checked = (which === "all" ? items : which.map((k) => items[k])).map((x) => x.key);
       const d = daysAgo(ago, 10 + (j % 3));
-      db.sessions.push({ id: `c_test_${i + 1}_${j + 1}`, studentId: id, date: localDay(d), week,
-        modules: w.type === "final" ? [] : w.modules.slice(), result, memo, next: next || auto, teacher,
+      checked.forEach((k) => (done[k] = localDay(d)));
+      db.sessions.push({ id: `c_test_${i + 1}_${j + 1}`, studentId: id, date: localDay(d), week, checked, memo,
         createdAt: d.toISOString(), synced: false, test: true });
-      if (result !== "retry" && week < plan.weeks.length) week++;
     });
+    db.students[db.students.length - 1].done = done;
   });
   saveDb(db);
   return SAMPLE_PEOPLE.length;

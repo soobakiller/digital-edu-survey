@@ -7,7 +7,7 @@
  *
  * 탭 구성
  *  - 학생        : 한 분당 한 줄. 현재 주차·다음 수업에 할 것·마지막 방문 (인수인계용)
- *  - 수업기록    : 수업 한 번당 한 줄. 메모·다음에 할 것은 시트에서 고쳐도 앱에 반영됨
+ *  - 수업기록    : 수업 한 번당 한 줄 (배운 내용 체크 + 메모). 메모는 시트에서 고쳐도 앱에 반영됨
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
  */
@@ -20,9 +20,9 @@ const SHEET_RAW = '응답 원본';
 const SHEET_SUMMARY = '한눈에 보기';
 const SHEET_WEEKS = '주차별 수업';
 
-const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
-const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차', '배운 내용', '교육코드', '결과', '메모', '다음에 할 것', '선생님', '기록시각'];
-const RESULT_LABELS = { ok: '✅ 혼자 해냄', helped: '🔸 도와드려서 해냄', retry: '❌ 다시 해야 함' };
+const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '진도(체크/전체)', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
+const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차', '배운 내용', '체크코드', '메모', '기록시각'];
+const S_DATA = STUDENT_HEADERS.length - 1;   // 데이터(JSON) 칸 위치 (0부터)
 
 /* ---------- 앱 → 시트 ---------- */
 function doPost(e) {
@@ -61,7 +61,7 @@ function upsertStudent_(ss, data) {
   const s = data.student, sum = data.summary || {};
   const sh = table_(ss, SHEET_STUDENTS, STUDENT_HEADERS, 2);
   const row = [s.id, s.name, s.birthYear || '', s.consent ? '동의' : '미동의', day_(s.createdAt),
-    sum.currentWeek || '', sum.nextTodo || '', day_(sum.lastVisit), s.updatedAt || '', JSON.stringify(s)];
+    sum.currentWeek || '', sum.nextTodo || '', sum.progress || '', day_(sum.lastVisit), s.updatedAt || '', JSON.stringify(s)];
   upsert_(sh, row);
   if (data.surveyRow) upsertRaw_(ss, data.surveyRow);
 }
@@ -70,10 +70,10 @@ function readStudents_(ss) {
   const sh = ss.getSheetByName(SHEET_STUDENTS);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, STUDENT_HEADERS.length).getDisplayValues()
-    .filter((r) => r[0] && r[9])
+    .filter((r) => r[0] && r[S_DATA])
     .map((r) => {
       try {
-        const s = JSON.parse(r[9]);
+        const s = JSON.parse(r[S_DATA]);
         // 시트에서 이름·태어난 해를 고쳤으면 그걸 따름
         s.name = r[1] || s.name;
         s.birthYear = r[2] || '';
@@ -87,28 +87,26 @@ function readStudents_(ss) {
 function addSession_(ss, data) {
   const c = data.session, d = data.display || {};
   const sh = table_(ss, SHEET_SESSIONS, SESSION_HEADERS, 3);
-  upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week + '주차', d.modules || '', (c.modules || []).join(','),
-    d.result || RESULT_LABELS[c.result] || c.result, c.memo || '', c.next || '', c.teacher || '', c.createdAt || '']);
+  upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week + '주차', d.checked || '', (c.checked || []).join(','),
+    c.memo || '', c.createdAt || '']);
 
-  // 학생 탭의 '현재 주차·다음 수업에 할 것·마지막 방문'도 같이 갱신
+  // 학생 탭의 '현재 주차·다음 수업에 할 것·진도·마지막 방문'도 같이 갱신
   const st = ss.getSheetByName(SHEET_STUDENTS);
   const at = st ? findRow_(st, c.studentId) : -1;
-  if (at > 0 && data.summary) {
-    st.getRange(at, 6, 1, 3).setValues([[text_(data.summary.currentWeek), text_(data.summary.nextTodo), text_(day_(data.summary.lastVisit))]]);
+  const m = data.summary;
+  if (at > 0 && m) {
+    st.getRange(at, 6, 1, 4).setValues([[text_(m.currentWeek), text_(m.nextTodo), text_(m.progress || ''), text_(day_(m.lastVisit))]]);
   }
 }
 
 function readSessions_(ss) {
   const sh = ss.getSheetByName(SHEET_SESSIONS);
   if (!sh || sh.getLastRow() < 2) return [];
-  const byLabel = {};
-  Object.keys(RESULT_LABELS).forEach((k) => (byLabel[RESULT_LABELS[k]] = k));
   return sh.getRange(2, 1, sh.getLastRow() - 1, SESSION_HEADERS.length).getDisplayValues()
     .filter((r) => r[0] && r[1])
     .map((r) => ({
       id: r[0], studentId: r[1], date: r[3], week: parseInt(r[4], 10) || 1,
-      modules: r[6] ? r[6].split(',') : [], result: byLabel[r[7]] || r[7],
-      memo: r[8], next: r[9], teacher: r[10], createdAt: r[11],
+      checked: r[6] ? r[6].split(',') : [], memo: r[7], createdAt: r[8],
     }));
 }
 

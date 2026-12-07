@@ -250,13 +250,6 @@ const CHECK_RESULTS = [
   { value: "fail",   label: "❌ 못 함",          kind: "cannot" },
 ];
 
-/* ---------- 수업 기록: 오늘 수업 결과 ---------- */
-const SESSION_RESULTS = [
-  { value: "ok",     label: "✅ 혼자 해냄",      short: "✅", desc: "다음 주차로 넘어가요" },
-  { value: "helped", label: "🔸 도와드려서 해냄",  short: "🔸", desc: "다음 시간에 한 번 더 복습해요" },
-  { value: "retry",  label: "❌ 다시 해야 함",    short: "❌", desc: "다음 시간에 같은 내용을 다시 해요" },
-];
-
 /* ---------- 시간표 설정 ---------- */
 const SCHEDULE = {
   totalWeeks: 5,                      // 1~5주차 교육, 6주차는 총복습+미션

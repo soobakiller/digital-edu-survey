@@ -2,7 +2,7 @@
  * - 인터넷이 되면 항상 최신 파일을 받아 쓰고(그리고 저장), 안 되면 저장해 둔 파일을 씀
  * - 파일 목록이 바뀌면 CACHE 이름의 숫자를 올려주세요
  */
-const CACHE = "survey-app-v4";
+const CACHE = "survey-app-v5";
 const FILES = [
   "./", "./index.html", "./style.css", "./data.js", "./planner.js", "./store.js", "./sample.js", "./app.js", "./staff.js",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png",

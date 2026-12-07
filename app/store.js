@@ -4,7 +4,8 @@
  * - 시트가 '공용 저장소' 역할: 다른 기기·다른 선생님도 같은 기록을 봄
  *
  * 학생  : { id, name, birthYear, consent, createdAt, updatedAt, survey: { date, answers, plan }, synced }
- * 수업  : { id, studentId, date(YYYY-MM-DD), week, modules[], result, memo, next, teacher, createdAt, synced }
+ *         done: { "w1:A1": "체크한 날", ... }  ← 주차별 배울 내용 체크
+ * 수업  : { id, studentId, date(YYYY-MM-DD), week, checked[], memo, createdAt, synced }
  * ========================================================= */
 
 const DB_KEY = "digital_edu_db_v3";
@@ -85,7 +86,11 @@ function searchStudents(q) {
   return getStudents().filter((s) => (s.name || "").replace(/\s/g, "").includes(k) || String(s.birthYear || "").includes(k));
 }
 
-/* ---------- 수업 기록 ---------- */
+/* ---------- 수업 기록 ----------
+ * 진도는 학생의 done 에 '주차별 배울 내용' 하나하나를 체크해서 저장
+ *   done = { "w1:A1": "2026-12-02", "w6:mission": "..." }   (값 = 체크한 날)
+ * 수업 기록은 '그날 무엇을 체크했고 무엇을 메모했는지' 남기는 방문 기록
+ */
 function sessionsOf(studentId) {
   return loadDb().sessions.filter((c) => c.studentId === studentId)
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
@@ -95,45 +100,81 @@ function addSession(data) {
   const c = { id: uid("c"), createdAt: nowIso(), synced: false, ...data };
   db.sessions.push(c);
   const s = db.students.find((x) => x.id === c.studentId);
-  if (s) s.synced = false;
-  if (s && s.test) c.test = true;          // 시트의 학생 요약(현재 주차·다음 할 것)도 갱신
+  if (s) {
+    s.done = s.done || {};
+    (c.checked || []).forEach((k) => { if (!s.done[k]) s.done[k] = c.date; });
+    s.updatedAt = nowIso();
+    s.synced = false;
+    if (s.test) c.test = true;
+  }
   saveDb(db);
   return c;
+}
+/* 진행표에서 바로 체크/해제 (기록을 고칠 때) */
+function setDone(studentId, key, on) {
+  const db = loadDb();
+  const s = db.students.find((x) => x.id === studentId);
+  if (!s) return;
+  s.done = s.done || {};
+  if (on) s.done[key] = s.done[key] || todayStr(); else delete s.done[key];
+  s.updatedAt = nowIso();
+  s.synced = false;
+  saveDb(db);
 }
 function lastVisitOf(student) {
   const list = loadDb().sessions.filter((c) => c.studentId === student.id);
   return list.length ? list.map((c) => c.date).sort().pop() : "";
 }
 
-/* ---------- 진행 상황 ----------
- * 주차별 상태: 그 주차의 가장 최근 수업 결과 (없으면 'todo')
- * 현재 주차  : 아직 '해냄(✅·🔸)'이 아닌 첫 주차. 모두 끝났으면 null
- */
+/* ---------- 진행 상황 ---------- */
+/* 한 주차에서 배울 내용 목록: [{ key, title }] */
+function weekItems(w, no) {
+  if (!w) return [];
+  if (w.type === "final") return [{ key: `w${no}:review`, title: "총복습" }, { key: `w${no}:mission`, title: `미션: ${w.mission}` }];
+  return w.modules.map((id) => ({ key: `w${no}:${id}`, title: MODULE_BY_ID[id].title + (w.type === "practice" ? " (다시 연습)" : "") }));
+}
+function weekTitle(w, no) { return weekItems(w, no || 1).map((x) => x.title).join(" + "); }
+
+/* 주차별 체크 현황. 현재 주차 = 아직 다 체크하지 않은 첫 주차 (모두 끝났으면 null) */
 function progressOf(student) {
-  const sess = sessionsOf(student.id);
+  const done = doneOf(student);
   const weeks = student.survey.plan.weeks.map((w, i) => {
     const no = i + 1;
-    const last = sess.find((c) => c.week === no);
-    return { no, ...w, status: last ? last.result : "todo", lastDate: last ? last.date : "" };
+    const items = weekItems(w, no).map((x) => ({ ...x, done: !!done[x.key], date: done[x.key] || "" }));
+    return { no, ...w, items, complete: items.length > 0 && items.every((x) => x.done) };
   });
-  const cur = weeks.find((w) => w.status !== "ok" && w.status !== "helped");
-  return { weeks, current: cur ? cur.no : null, sessions: sess };
+  const cur = weeks.find((w) => !w.complete);
+  const total = weeks.reduce((n, w) => n + w.items.length, 0);
+  const checked = weeks.reduce((n, w) => n + w.items.filter((x) => x.done).length, 0);
+  return { weeks, current: cur ? cur.no : null, sessions: sessionsOf(student.id), total, checked };
 }
 
-function weekTitle(w) {
-  if (!w) return "";
-  if (w.type === "final") return `총복습 + 미션: ${w.mission}`;
-  const t = w.modules.map((id) => MODULE_BY_ID[id].title).join(" + ");
-  return w.type === "practice" ? `${t} 다시 연습` : t;
+/* 예전 방식(결과 ✅🔸❌)으로 남은 기록이 있으면 체크로 바꿔 읽음 */
+function doneOf(student) {
+  if (student.done) return student.done;
+  const done = {};
+  sessionsOf(student.id).slice().reverse().forEach((c) => {
+    if (c.result === "ok" || c.result === "helped") {
+      weekItems(student.survey.plan.weeks[c.week - 1], c.week).forEach((x) => { done[x.key] = done[x.key] || c.date; });
+    }
+  });
+  return done;
 }
 
-/* 다음 수업에 할 것: 마지막 수업에 적어 둔 내용 → 없으면 현재 주차 계획 */
+/* 다음에 할 것: 현재 주차에서 아직 체크 안 한 내용 */
 function nextTodoOf(student) {
   const p = progressOf(student);
-  const last = p.sessions[0];
-  if (last && (last.next || "").trim()) return { text: last.next.trim(), from: "memo", by: last.teacher, date: last.date };
-  if (!p.current) return { text: "6주 과정을 모두 마쳤어요. '다음에 배우면 좋은 것'을 이어서 진행하세요.", from: "plan" };
-  return { text: `${p.current}주차: ${weekTitle(p.weeks[p.current - 1])}`, from: "plan" };
+  if (!p.current) return { text: "6주 과정 끝", week: null, items: [] };
+  const items = p.weeks[p.current - 1].items.filter((x) => !x.done);
+  return { text: `${p.current}주차: ${items.map((x) => x.title).join(", ")}`, week: p.current, items };
+}
+
+/* 표시용: 'w3:E5' → '카톡 영상통화' */
+function itemTitle(student, key) {
+  const m = /^w(\d+):/.exec(key);
+  const no = m ? +m[1] : 0;
+  const hit = weekItems(student.survey.plan.weeks[no - 1], no).find((x) => x.key === key);
+  return hit ? hit.title : key;
 }
 
 /* ---------- 설문 결과 → 표 한 줄 (CSV·시트 '응답 원본' 공통) ---------- */
@@ -217,7 +258,7 @@ async function sheetGet(params) {
 function studentPayload(s) {
   return {
     action: "upsertStudent",
-    student: { id: s.id, name: s.name, birthYear: s.birthYear, consent: s.consent, createdAt: s.createdAt, updatedAt: s.updatedAt, survey: s.survey },
+    student: { id: s.id, name: s.name, birthYear: s.birthYear, consent: s.consent, createdAt: s.createdAt, updatedAt: s.updatedAt, survey: s.survey, done: doneOf(s) },
     summary: studentSummary(s),
     surveyRow: { headers: ROW_HEADERS, values: surveyRow(s), meta: sheetMeta() },
   };
@@ -225,20 +266,16 @@ function studentPayload(s) {
 /* 시트 '학생' 탭에 보여줄 요약 (수업 기록이 들어올 때마다 같이 갱신) */
 function studentSummary(s) {
   const p = progressOf(s);
-  return { currentWeek: p.current ? `${p.current}주차` : "완료", nextTodo: nextTodoOf(s).text, lastVisit: lastVisitOf(s) || "" };
+  return { currentWeek: p.current ? `${p.current}주차` : "완료", nextTodo: nextTodoOf(s).text, lastVisit: lastVisitOf(s) || "", progress: `${p.checked}/${p.total}` };
 }
 function sessionPayload(c) {
   const s = getStudent(c.studentId);
-  const { synced, ...session } = c;
+  const { synced, test, ...session } = c;
   return {
     action: "addSession",
     session,
     summary: s ? studentSummary(s) : null,
-    display: {
-      name: s ? s.name : "",
-      modules: c.modules.map((id) => MODULE_BY_ID[id] ? MODULE_BY_ID[id].title : id).join(" + "),
-      result: (SESSION_RESULTS.find((r) => r.value === c.result) || {}).label || "",
-    },
+    display: { name: s ? s.name : "", checked: s ? (c.checked || []).map((k) => itemTitle(s, k)).join(", ") : "" },
   };
 }
 
