@@ -5,7 +5,7 @@
  *
  * 학생  : { id, name, birthYear, consent, createdAt, updatedAt, survey: { date, answers, plan }, synced }
  *         done: { "w1:A1": "체크한 날", ... }  ← 주차별 배울 내용 체크
- * 수업  : { id, studentId, date(YYYY-MM-DD), week(0 = 심화), checked[], unchecked[], memo, createdAt, synced }
+ * 수업  : { id, studentId, date(YYYY-MM-DD), week(0 = 심화), checked[], unchecked[], hard[]?(😓 어려워하신 항목), memo, createdAt, synced }
  * ========================================================= */
 
 const DB_KEY = "digital_edu_db_v3";
@@ -271,7 +271,7 @@ function sessionPayload(c) {
     action: "addSession",
     session,
     summary: s ? studentSummary(s) : null,
-    display: { name: s ? s.name : "", checked: s ? [...(c.checked || []).map((k) => itemTitle(s, k)), ...(c.unchecked || []).map((k) => `(체크 취소) ${itemTitle(s, k)}`)].join(", ") : "" },
+    display: { name: s ? s.name : "", checked: s ? [...(c.checked || []).map((k) => itemTitle(s, k)), ...(c.unchecked || []).map((k) => `(체크 취소) ${itemTitle(s, k)}`), ...(c.hard || []).map((k) => `(😓 어려워하심) ${itemTitle(s, k)}`)].join(", ") : "" },
   };
 }
 

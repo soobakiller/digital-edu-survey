@@ -101,8 +101,8 @@ function readStudents_(ss) {
 function addSession_(ss, data) {
   const c = data.session, d = data.display || {};
   const sh = table_(ss, SHEET_SESSIONS, SESSION_HEADERS, 3);
-  // 체크코드: 체크한 것은 그대로, 체크 취소한 것은 앞에 '-'
-  const codes = (c.checked || []).concat((c.unchecked || []).map((k) => '-' + k)).join(',');
+  // 체크코드: 체크한 것은 그대로, 체크 취소한 것은 앞에 '-', 어려워하신 것은 앞에 '!'
+  const codes = (c.checked || []).concat((c.unchecked || []).map((k) => '-' + k), (c.hard || []).map((k) => '!' + k)).join(',');
   upsert_(sh, [c.id, c.studentId, d.name || '', day_(c.date), c.week === 0 ? '심화' : c.week + '주차', d.checked || '', codes,
     c.memo || '', c.createdAt || '']);
 
@@ -124,7 +124,8 @@ function readSessions_(ss) {
       const codes = r[6] ? r[6].split(',') : [];
       return {
         id: r[0], studentId: r[1], date: r[3], week: r[4] === '심화' ? 0 : (parseInt(r[4], 10) || 1),
-        checked: codes.filter((k) => k[0] !== '-'), unchecked: codes.filter((k) => k[0] === '-').map((k) => k.slice(1)),
+        checked: codes.filter((k) => k[0] !== '-' && k[0] !== '!'), unchecked: codes.filter((k) => k[0] === '-').map((k) => k.slice(1)),
+        hard: codes.filter((k) => k[0] === '!').map((k) => k.slice(1)),
         memo: r[7], createdAt: r[8],
       };
     });

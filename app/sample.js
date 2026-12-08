@@ -27,11 +27,12 @@ const SAMPLE_PEOPLE = [
       [12, 1, "all", "받침 넣기를 어려워하셨지만 이름 쓰기 성공. 글씨 크기도 최대로 바꿔 드림."],
       [9, 2, "all", "카톡 답장 성공. 채팅방 찾아 들어가기를 헷갈려 하셔서 다음에 5분 복습."],
       [5, 3, "all", "사진 찍고 갤러리에서 찾기 혼자 하심. 손녀 사진 보여주시며 기뻐하심."],
+      [2, 4, [], "카톡에서 사진 보내는 '+' 버튼 찾기를 어려워하심. 다음에 4주차 다시."],
     ],
   },
   {
     name: "박철수", birthYear: "1948", consent: true, surveyDaysAgo: 10,
-    story: "왕초보 — 기본 조작부터. 1주차를 두 번 만에 마침",
+    story: "왕초보 — 기본 조작부터. 1주차를 세 번 만에 마침 (통계: 같은 주차 3번 → 어려워하심 자동)",
     answers: {
       Q1: 0, Q2: [0], Q3: [0, 7], Q4: { pick: 0, text: "" }, Q5: 0,
       // Q6·Q7이 '못 함'이라 Q11~Q19는 묻지 않음 (실제 설문과 동일)
@@ -40,6 +41,7 @@ const SAMPLE_PEOPLE = [
     },
     lessons: [
       [8, 1, [], "화면 켜기·잠금 풀기에서 시간이 많이 걸림. 손 떨림 있으셔서 길게 누르기가 어려움. 다음에 1주차 다시."],
+      [6, 1, [], "잠금 풀기 아직 어려워하심. 길게 누르기 대신 두 번 누르기로 설정 바꿔 드림. 다음에 1주차 다시."],
       [4, 1, "all", "잠금 풀기 혼자 하심. 집에서 하루 3번 연습하셨다고 함."],
     ],
   },
@@ -94,6 +96,7 @@ const SAMPLE_PEOPLE = [
     },
     lessons: [
       [43, 1, "all", "사기 문자 구별은 잘 하심. 은행 앱 설치는 다음 시간에."],
+      [40, 2, [], "앱 설치 화면에서 헷갈려 하심. 다음에 2주차 다시."],
     ],
   },
   {
@@ -105,6 +108,7 @@ const SAMPLE_PEOPLE = [
     },
     lessons: [
       [3, 1, [], "성함 밝히기 원치 않으심. 자판은 익숙하신데 띄어쓰기·글자 지우기를 어려워하심. 다음에 1주차 이어서."],
+      [1, 1, [0], "글자 지우기는 이제 하심. 띄어쓰기는 아직 헷갈려 하심."],
     ],
   },
 ];
@@ -135,8 +139,10 @@ function loadSampleData() {
       const checked = week === 0 ? which.map((x) => `adv:${x}`) : (which === "all" ? items : which.map((k) => items[k])).map((x) => x.key);
       const d = daysAgo(ago, 10 + (j % 3));
       checked.forEach((k) => (done[k] = localDay(d)));
+      // 메모에 '어려워·헷갈려·잊으심·다시'가 있으면 그 주차 첫 항목을 😓로 (통계 테스트용)
+      const hard = week > 0 && /어려|헷갈|잊으|다시/.test(memo) ? [items[0].key] : [];
       db.sessions.push({ id: `c_test_${i + 1}_${j + 1}`, studentId: id, date: localDay(d), week, checked, memo,
-        createdAt: d.toISOString(), synced: false, test: true });
+        ...(hard.length ? { hard } : {}), createdAt: d.toISOString(), synced: false, test: true });
     });
     db.students[db.students.length - 1].done = done;
   });
