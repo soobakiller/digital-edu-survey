@@ -1,6 +1,7 @@
 /* =========================================================
- * 선생님 화면 (PIN 잠금)
+ * 선생님 화면 (PIN 잠금) — 앱을 열면 바로 여기
  * 원칙: 누가 봐도 바로 쓸 수 있게 — 찾기 → 체크 → 저장
+ *  - 위 메뉴: 어르신 / 설문 / 예약표 / 교육 내용 / 설정
  *  - 홈: 이름 검색 + 목록
  *  - 어르신: 다음 수업 / 진행표(체크) / 방문 기록
  *  - 오늘 수업: 주차 고르기 → 배운 내용 체크 → 메모 → 저장
@@ -32,6 +33,27 @@ const sessionText = (s, c) => c.checked
   : (c.modules || []).map((m) => (MODULE_BY_ID[m] || { title: m }).title).join(", ");   // 예전 기록
 
 /* =========================================================
+ * 위 메뉴 (모든 화면 공통)
+ * ========================================================= */
+const NAV = [
+  ["home", "👥 어르신", () => renderStaffHome()],
+  ["survey", "📝 설문", () => renderSurvey()],
+  ["schedule", "📅 예약표", () => renderSchedule()],
+  ["curriculum", "📚 교육 내용", () => renderCurriculum()],
+  ["settings", "⚙️ 설정", () => renderStaffSettings()],
+];
+function staffNav(active) {
+  return `<nav class="s-nav">${NAV.map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-nav="${k}">${label}${k === "survey" && survey && (survey.name || Object.keys(survey.answers).length) && active !== "survey" ? ` <i class="s-dot" title="작성 중인 설문"></i>` : ""}</button>`).join("")}
+    <button class="s-lock" data-nav="lock" title="잠그기">🔒</button></nav>`;
+}
+function bindNav() {
+  document.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.nav === "lock") return lockStaff();
+    NAV.find(([k]) => k === b.dataset.nav)[2]();
+  }));
+}
+
+/* =========================================================
  * PIN
  * ========================================================= */
 function openStaff() {
@@ -40,13 +62,12 @@ function openStaff() {
   const hasPin = !!localStorage.getItem(PIN_KEY);
   $app.innerHTML = `
     <section class="staff s-pin">
-      <h1>선생님 화면</h1>
+      <h1>📱 스마트폰 교육</h1>
       <p>${hasPin ? "PIN 번호" : "이 기기에서 쓸 PIN 번호를 정하세요 (숫자 4~6자리)"}</p>
       <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN">
       ${hasPin ? "" : `<input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="한 번 더">`}
       <p class="s-msg" id="pin-msg"></p>
       <button class="s-btn primary" id="ok">들어가기</button>
-      <button class="s-link" id="back">← 설문 화면</button>
     </section>`;
   const $pin = document.getElementById("pin");
   $pin.focus();
@@ -68,10 +89,9 @@ function openStaff() {
   $pin.onkeydown = (e) => { if (e.key === "Enter") submit(); };
   const $p2 = document.getElementById("pin2");
   if ($p2) $p2.onkeydown = (e) => { if (e.key === "Enter") submit(); };
-  document.getElementById("back").onclick = () => renderStart();
 }
 
-function lockStaff() { staffUnlocked = false; renderStart(); }
+function lockStaff() { staffUnlocked = false; openStaff(); }
 
 /* 동기화가 끝나면 보고 있던 화면을 새로 그림 (입력 중인 화면은 그대로) */
 function afterSync(r) {
@@ -94,13 +114,10 @@ function renderStaffHome(query = "") {
   const n = sheetEnabled() ? pendingCount() : 0;
   $app.innerHTML = `
     <section class="staff" data-view="home">
+      ${staffNav("home")}
       <div class="s-bar">
         <input id="q" type="search" autocomplete="off" placeholder="🔍 이름 또는 태어난 해" value="${esc(query)}">
-        <button class="s-btn primary" id="new">＋ 새 어르신</button>
-        <button class="s-btn" id="schedule">📅 예약표</button>
-        <button class="s-btn" id="curriculum">📚 교육 내용</button>
-        <button class="s-icon" id="settings" title="설정">⚙️</button>
-        <button class="s-icon" id="lock" title="잠그기">🔒</button>
+        <button class="s-btn primary" id="new">＋ 새 어르신 설문</button>
       </div>
       ${sheetEnabled() ? `<div class="s-sync">${n ? `시트로 보낼 기록 ${n}건` : "시트와 맞춰져 있어요"} <button class="s-link" id="sync">🔄 동기화</button></div>` : ""}
       <div class="s-tabs" id="tabs"></div>
@@ -133,11 +150,8 @@ function renderStaffHome(query = "") {
   draw();
   if (!query) $q.focus();
 
-  document.getElementById("new").onclick = () => renderStart({ fromStaff: true });
-  document.getElementById("settings").onclick = renderStaffSettings;
-  document.getElementById("schedule").onclick = () => renderSchedule();
-  document.getElementById("curriculum").onclick = () => renderCurriculum();
-  document.getElementById("lock").onclick = lockStaff;
+  document.getElementById("new").onclick = () => renderSurvey({});
+  bindNav();
   const $s = document.getElementById("sync");
   if ($s) $s.onclick = async () => { $s.disabled = true; $s.textContent = "동기화 중…"; afterSync(await syncNow()); };
 }
@@ -163,6 +177,7 @@ function renderStudent(id) {
 
   $app.innerHTML = `
     <section class="staff" data-view="student" data-id="${s.id}">
+      ${staffNav("home")}
       <div class="s-head">
         <button class="s-icon" id="back" title="목록">←</button>
         <h1>${esc(s.name)} <small>${esc(s.birthYear || "")}</small></h1>
@@ -199,13 +214,13 @@ function renderStudent(id) {
       </div>
     </section>`;
 
+  bindNav();
   document.getElementById("back").onclick = () => renderStaffHome();
   document.getElementById("log").onclick = () => renderSessionForm(s.id);
   document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
   document.getElementById("plan").onclick = () => renderResult(getStudent(s.id), {});
   document.getElementById("resurvey").onclick = () => {
-    Object.assign(state, { name: s.name, birthYear: s.birthYear || "", fromStaff: true });
-    renderStart({ keep: true });
+    renderSurvey({ name: s.consent ? s.name : "", birthYear: s.birthYear || "", consent: s.consent ? true : null, existingId: s.id });
   };
   window.scrollTo(0, 0);
 }
@@ -341,8 +356,8 @@ function renderCurriculum(openId = null) {
 
   $app.innerHTML = `
     <section class="staff" data-view="curriculum">
+      ${staffNav("curriculum")}
       <div class="s-head">
-        <button class="s-icon" id="back" title="목록">←</button>
         <h1>교육 내용</h1>
         <button class="s-btn primary" id="add" style="margin-left:auto">＋ 추가</button>
       </div>
@@ -361,7 +376,7 @@ function renderCurriculum(openId = null) {
         </details>` : ""}
     </section>`;
 
-  document.getElementById("back").onclick = () => renderStaffHome();
+  bindNav();
   document.getElementById("add").onclick = () => renderCurriculum("new");
   document.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { curTab = b.dataset.t; renderCurriculum(); }));
   document.querySelectorAll(".s-cur-row").forEach((b) => (b.onclick = () => renderCurriculum(openId === b.dataset.id ? null : b.dataset.id)));
@@ -413,10 +428,7 @@ function renderStaffSettings() {
   const nTest = sampleCount();
   $app.innerHTML = `
     <section class="staff s-settings" data-view="settings">
-      <div class="s-head">
-        <button class="s-icon" id="back" title="목록">←</button>
-        <h1>설정</h1>
-      </div>
+      ${staffNav("settings")}
 
       <h2>구글 시트 연결</h2>
       <p class="s-sub">연결하면 모든 기기에서 같은 기록을 봐요. 방법: sheets/시트_연동_안내.md</p>
@@ -449,7 +461,7 @@ function renderStaffSettings() {
   const msg = (t) => (document.getElementById("test-msg").textContent = t);
   const valid = (v) => /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(v.url);
 
-  document.getElementById("back").onclick = () => renderStaffHome();
+  bindNav();
   document.getElementById("test").onclick = async () => {
     const v = read();
     if (!valid(v)) return msg("⚠ 주소는 https://script.google.com/macros/s/…/exec 형태여야 해요");
@@ -518,7 +530,7 @@ function downloadCsvs() {
 /* =========================================================
  * 시작
  * ========================================================= */
-renderStart();
+openStaff();
 if (sheetEnabled()) syncNow();
 window.addEventListener("online", () => { if (sheetEnabled()) syncNow().then(afterSync); });
 
@@ -530,7 +542,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController || reloadedForUpdate) return;
     const v = document.querySelector("[data-view]");
-    const busy = (v && v.dataset.view === "form") || document.querySelector(".q-text");
+    const busy = v && (v.dataset.view === "form" || v.dataset.view === "survey" || v.dataset.view === "day");
     if (busy) return toast("새 버전이 있어요. 지금 하던 일을 마치고 새로고침해 주세요.");
     reloadedForUpdate = true;
     location.reload();

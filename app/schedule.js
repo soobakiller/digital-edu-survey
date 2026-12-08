@@ -181,9 +181,8 @@ function renderSchedule() {
 
   $app.innerHTML = `
     <section class="staff s-cal" data-view="schedule">
+      ${staffNav("schedule")}
       <div class="s-head">
-        <button class="s-icon" id="back" title="목록">←</button>
-        <h1>예약표</h1>
         <div class="c-month">
           <button class="s-icon" id="prev" title="지난달">‹</button>
           <b>${y}년 ${m}월</b>
@@ -202,7 +201,7 @@ function renderSchedule() {
     </section>`;
 
   const go = (delta) => { const d = new Date(y, m - 1 + delta, 1); schedMonth = ymd(d).slice(0, 7); renderSchedule(); };
-  document.getElementById("back").onclick = () => renderStaffHome();
+  bindNav();
   document.getElementById("prev").onclick = () => go(-1);
   document.getElementById("next").onclick = () => go(1);
   const $t = document.getElementById("thism");
@@ -235,6 +234,7 @@ function renderDay(date, editId = null) {
   const draw = () => {
     $app.innerHTML = `
       <section class="staff" data-view="day" data-date="${date}">
+        ${staffNav("schedule")}
         <div class="s-head">
           <button class="s-icon" id="back" title="예약표">←</button>
           <button class="s-icon" id="dprev" title="전날">‹</button>
@@ -326,6 +326,7 @@ function renderDay(date, editId = null) {
   };
 
   const bind = () => {
+    bindNav();
     document.getElementById("back").onclick = () => { schedMonth = date.slice(0, 7); renderSchedule(); };
     document.getElementById("dprev").onclick = () => renderDay(addDays(date, dow(date) === 1 ? -3 : -1));
     document.getElementById("dnext").onclick = () => renderDay(addDays(date, dow(date) === 5 ? 3 : 1));

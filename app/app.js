@@ -1,21 +1,17 @@
 /* =========================================================
- * 어르신 설문 화면
- * 시작 → 동의 → 1부(기대) → 2부(능력) → 선생님 확인(선택) → 결과(=학생 등록)
- * 선생님 화면(staff.js)에서 시작한 경우 결과 뒤 학생 기록으로 바로 이동
+ * 설문 (선생님이 진행하는 한 화면 양식)
+ * 선생님이 어르신께 여쭤보며 답을 누름 → 결과 만들기(=학생 등록) → 결과·인쇄
+ * 답 형식(answers)은 planner.js 그대로
  * ========================================================= */
 
 const QUESTIONS = [
   ...GOAL_QUESTIONS.map((q) => ({ ...q, part: 1 })),
   ...ABILITY_QUESTIONS.map((q) => ({ ...q, type: "ability", part: 2 })),
 ];
-const AUTO_NEXT_MS = 800;   // 보기를 누른 뒤 다음 문항으로 넘어가기까지 (잘못 눌렀을 때 알아챌 시간)
 
-const state = { name: "", birthYear: "", consent: null, answers: {}, idx: 0, existingId: null, fromStaff: false };
 const $app = document.getElementById("app");
-
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const visibleQuestions = () => QUESTIONS.filter((q) => q.type !== "ability" || !autoKind(q, state.answers));
-const visibleChecks = () => PRACTICE_CHECKS.filter((c) => c.questions.some((qid) => !autoKind(Q_BY_ID[qid], state.answers)));
+const oneLine = (t) => String(t || "").replace(/\n/g, " ");
 
 /* ---------- 음성 읽기 ---------- */
 let koVoice = null;
@@ -37,237 +33,235 @@ function speak(text) {
 function stopSpeak() { if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 
 /* =========================================================
- * 시작 화면
+ * 설문 양식
  * ========================================================= */
-function renderStart(opts = {}) {
+let survey = null;   // { name, birthYear, consent, answers, existingId, otherOn }
+
+function renderSurvey(pre) {
+  if (!staffUnlocked) return openStaff();
   stopSpeak();
-  if (!opts.keep) Object.assign(state, { name: "", birthYear: "", fromStaff: !!opts.fromStaff });
+  // 작성 중인 설문이 있는데 새로 시작하려 하면 한 번 물어봄
+  if (pre && survey && (Object.keys(survey.answers).length || survey.name) && !confirm("작성 중인 설문이 있어요. 지우고 새로 시작할까요?")) pre = null;
+  if (pre || !survey) survey = { name: "", birthYear: "", consent: null, answers: {}, existingId: null, otherOn: false, ...(pre || {}) };
+  const y = window.scrollY;
   $app.innerHTML = `
-    <section class="start">
-      <h1>📱 스마트폰 교육<br>시작 전 설문</h1>
-      <p>지금 휴대폰으로 무엇을 할 수 있는지,<br>무엇을 배우고 싶은지 여쭤볼게요.<br>답에 맞춰 6주 교육 계획을 만들어 드려요.</p>
-      <p>질문은 <b>20개</b>, 약 <b>10분</b> 걸려요. 정답은 없어요.</p>
-      <div class="start-fields">
-        <div><label for="name">성함</label>
-          <input id="name" type="text" autocomplete="off" placeholder="예: 김영희" value="${esc(state.name)}"></div>
-        <div><label for="year">태어난 해</label>
-          <input id="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="예: 1952" value="${esc(state.birthYear)}"></div>
-      </div>
-      <div class="nav"><button class="btn primary" id="go">시작하기</button></div>
-      <p class="notice">📵 스마트폰이 없으시거나 버튼 누르는 휴대폰(폴더폰)을 쓰시면, 시작하기 전에 선생님께 말씀해 주세요.</p>
-      ${state.fromStaff
-        ? `<button class="btn ghost small records-link" id="staff">← 선생님 화면으로</button>`
-        : `<button class="btn ghost small records-link" id="staff">👩‍🏫 선생님 화면</button>`}
+    <section class="staff sv" data-view="survey">
+      ${staffNav("survey")}
+      ${surveyHead()}
+      <h2 class="sv-part">1부 · 배우고 싶은 것</h2>
+      ${GOAL_QUESTIONS.map(qBlock).join("")}
+      <h2 class="sv-part">2부 · 지금 할 수 있는 것 <small>어르신 답 그대로 눌러 주세요</small></h2>
+      <div class="sv-legend">${ABILITY_KIND_ORDER.map((k) => `<span class="k ${ABILITY_KINDS[k].color}">${esc(ABILITY_KINDS[k].row)}</span>`).join("")}</div>
+      ${ABILITY_QUESTIONS.map((q) => qBlock({ ...q, type: "ability" })).join("")}
+      ${checksBlock()}
+      <div class="sv-foot" id="foot">${footHtml()}</div>
     </section>`;
-  const $name = document.getElementById("name");
-  const $year = document.getElementById("year");
-  $year.oninput = () => { $year.value = $year.value.replace(/\D/g, ""); };
-  document.getElementById("go").onclick = () => {
-    const name = $name.value.trim();
-    const year = $year.value.trim();
-    if (!name) { $name.focus(); $name.style.borderColor = "var(--red)"; return; }
-    if (year && (year.length !== 4 || +year < 1900 || +year > new Date().getFullYear())) { $year.focus(); $year.style.borderColor = "var(--red)"; return; }
-    const same = findSameStudent(name, year);
-    if (same && !confirm(`${name}${year ? `(${year}년생)` : ""} 님은 이미 설문하신 기록이 있어요.\n새로 설문하면 교육 계획이 새로 만들어져요. (지금까지의 수업 기록은 그대로 남아요)\n\n새로 할까요?`)) return;
-    Object.assign(state, { name, birthYear: year, answers: {}, idx: 0, consent: null, existingId: same ? same.id : null });
-    renderConsent();
-  };
-  document.getElementById("staff").onclick = () => openStaff();
+  bindSurvey();
+  if (pre) window.scrollTo(0, 0); else window.scrollTo(0, y);
 }
 
-/* =========================================================
- * 개인정보 동의
- * ========================================================= */
-function renderConsent() {
-  stopSpeak();
-  const text = [CONSENT.title, ...CONSENT.items.map((i) => `${i.k}: ${i.v}`), CONSENT.note].join(". ");
-  $app.innerHTML = `
-    <section class="question consent">
-      <div class="q-text">${esc(CONSENT.title)}</div>
-      <button class="speak" id="speak">🔊 읽어주기</button>
-      <dl class="consent-list">${CONSENT.items.map((i) => `<dt>${esc(i.k)}</dt><dd>${esc(i.v)}</dd>`).join("")}</dl>
-      <p class="q-hint">${esc(CONSENT.note)}</p>
-      <div class="options">
-        <button class="opt green-solid" id="yes"><span class="mark"></span>네, 동의해요</button>
-        <button class="opt" id="no"><span class="mark"></span>동의하지 않아요 (번호로만 기록)</button>
+function surveyHead() {
+  const s = survey;
+  const off = s.consent === false;
+  return `
+    <div class="sv-head">
+      <div class="sv-who">
+        <label>성함<input id="sv-name" type="text" autocomplete="off" placeholder="${off ? "번호로 기록돼요" : "예: 김영희"}" value="${esc(off ? "" : s.name)}" ${off ? "disabled" : ""}></label>
+        <label>태어난 해<input id="sv-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="예: 1952" value="${esc(off ? "" : s.birthYear)}" ${off ? "disabled" : ""}></label>
+        <div class="sv-consent"><span>개인정보 동의</span>
+          <div class="sv-opts">
+            <button class="chip ${s.consent === true ? "on" : ""}" data-consent="1">동의</button>
+            <button class="chip ${s.consent === false ? "on" : ""}" data-consent="0">미동의 (번호로 기록)</button>
+          </div>
+        </div>
       </div>
-    </section>
-    <div class="nav"><button class="btn ghost" id="prev">← 이전</button></div>`;
-  document.getElementById("speak").onclick = () => speak(text);
-  document.getElementById("prev").onclick = () => renderStart({ keep: true });
-  document.getElementById("yes").onclick = () => { state.consent = true; renderQuestion(); };
-  document.getElementById("no").onclick = () => { state.consent = false; renderQuestion(); };
+      <details class="sv-consent-text"><summary>동의 내용 (어르신께 읽어 드리세요)</summary>
+        <dl>${CONSENT.items.map((i) => `<dt>${esc(i.k)}</dt><dd>${esc(i.v)}</dd>`).join("")}</dl>
+        <p>${esc(CONSENT.note)}</p>
+        <button class="s-link" data-say="consent">🔊 읽어주기</button>
+      </details>
+      ${s.existingId ? `<p class="sv-note">다시 설문 — 결과를 만들면 교육 계획만 새로 바뀌고, 지금까지의 수업 기록은 그대로 남아요.</p>` : ""}
+    </div>`;
 }
 
-/* =========================================================
- * 질문 화면
- * ========================================================= */
-function renderQuestion() {
-  stopSpeak();
-  const list = visibleQuestions();
-  if (state.idx >= list.length) state.idx = list.length - 1;
-  const q = list[state.idx];
-  const total = list.length;
-  const partName = q.part === 1 ? "1부 · 배우고 싶은 것" : "2부 · 지금 할 수 있는 것";
-  const a = state.answers[q.id];
-  let speakOptions = [];
-  let body = "";
-
-  if (q.type === "single") {
-    speakOptions = q.options.map((o) => o.label);
-    body = `<div class="options">${q.options.map((o, i) => `
-      <button class="opt ${a === i ? "selected" : ""}" data-i="${i}"><span class="mark">${a === i ? "✓" : ""}</span>${esc(o.label)}</button>`).join("")}</div>`;
+function qBlock(q) {
+  const a = survey.answers;
+  const auto = q.type === "ability" ? autoKind(q, a) : null;
+  const no = q.id.slice(1);
+  let opts = "";
+  if (auto) {
+    opts = `<span class="sv-auto">자동: ${esc(ABILITY_KINDS[auto].row)} ${basicGateFailed(a) && q.skipIfBasicFail ? "(기본 조작이 어려워 묻지 않음)" : "(앞 답에 따라)"}</span>`;
+  } else if (q.type === "single") {
+    opts = q.options.map((o, i) => `<button class="chip ${a[q.id] === i ? "on" : ""}" data-q="${q.id}" data-i="${i}">${esc(o.label)}</button>`).join("");
   } else if (q.type === "multi") {
-    const sel = a || [];
+    const sel = a[q.id] || [];
     const full = sel.length >= q.max;
-    speakOptions = q.options.map((o) => o.label);
-    body = `<div class="options ${q.options.length > 6 ? "two-col" : ""}">${q.options.map((o, i) => {
-      const on = sel.includes(i);
-      return `<button class="opt multi ${on ? "selected" : ""}" data-i="${i}" ${!on && full ? "disabled" : ""}><span class="mark">${on ? "✓" : ""}</span>${esc(o.label)}</button>`;
-    }).join("")}</div>`;
+    opts = q.options.map((o, i) => { const on = sel.includes(i); return `<button class="chip ${on ? "on" : ""}" data-q="${q.id}" data-i="${i}" ${!on && full && !o.exclusive ? "disabled" : ""}>${on ? "✓ " : ""}${esc(o.label)}</button>`; }).join("");
   } else if (q.type === "mission") {
-    const cur = a || { pick: null, text: "" };
-    const picks = state.answers.Q2 || [];
-    speakOptions = picks.map((i) => Q_BY_ID.Q2.options[i].label);
-    const otherOn = cur.pick === null && (cur.text || state.missionOther);
-    body = `<div class="options">${picks.map((i) => `
-      <button class="opt ${cur.pick === i ? "selected" : ""}" data-pick="${i}"><span class="mark">${cur.pick === i ? "✓" : ""}</span>${esc(Q_BY_ID.Q2.options[i].label)}</button>`).join("")}
-      <button class="opt ${otherOn ? "selected" : ""}" id="other"><span class="mark">${otherOn ? "✓" : ""}</span>다른 목표가 있어요 (말씀해 주세요)</button>
-    </div>
-    ${otherOn ? `<textarea id="txt" placeholder="${esc(q.placeholder)}">${esc(cur.text || "")}</textarea>` : ""}`;
+    const cur = a.Q4 || { pick: null, text: "" };
+    const picks = a.Q2 || [];
+    opts = (picks.length ? picks.map((i) => `<button class="chip ${cur.pick === i ? "on" : ""}" data-pick="${i}">${esc(Q_BY_ID.Q2.options[i].label)}</button>`).join("") : `<span class="sv-auto">2번에서 고른 것이 여기 나와요</span>`)
+      + `<button class="chip ${survey.otherOn ? "on" : ""}" id="sv-other">다른 목표 직접 적기</button>`
+      + (survey.otherOn ? `<input id="sv-mission" type="text" placeholder="${esc(q.placeholder)}" value="${esc(cur.text || "")}">` : "");
   } else {
-    const opts = abilityOptionsFor(q);
-    speakOptions = opts.map((o) => o.label);
-    body = `${q.example ? `<div class="example">${esc(q.example)}</div>` : ""}
-      <div class="options ability-opts">${opts.map((o) => `
-      <button class="opt ability ${o.color} ${a === o.kind ? "selected" : ""}" data-kind="${o.kind}"><span class="dot"></span>${esc(o.label)}</button>`).join("")}</div>`;
+    opts = abilityOptionsFor(q).map((o) => `<button class="chip k ${o.color} ${a[q.id] === o.kind ? "on" : ""}" data-q="${q.id}" data-kind="${o.kind}"><i></i>${esc(o.label)}</button>`).join("");
   }
+  const done = auto || q.type === "mission" ? true : q.type === "multi" ? (a[q.id] || []).length > 0 : a[q.id] !== undefined;
+  return `
+    <div class="sv-q ${done ? "done" : ""} ${auto ? "auto" : ""}" id="q-${q.id}">
+      <div class="sv-qh">
+        <span class="sv-no">${no}</span>
+        <span class="sv-text">${esc(oneLine(q.text))}${q.short ? ` <b class="sv-short">${esc(q.short)}</b>` : ""}
+          ${q.sub ? `<small>${esc(q.sub)}</small>` : ""}${q.hint ? `<small>${esc(q.hint)}</small>` : ""}</span>
+        ${auto ? "" : `<button class="sv-say" data-say="${q.id}" title="읽어주기">🔊</button>`}
+      </div>
+      ${q.example && !auto ? `<pre class="sv-example">${esc(q.example)}</pre>` : ""}
+      <div class="sv-opts">${opts}</div>
+    </div>`;
+}
 
-  const hasNext = q.type === "multi" || q.type === "mission";
-  const nextDisabled = q.type === "multi" && !(a && a.length);
-  const missionEmpty = q.type === "mission" && !(a && (Number.isInteger(a.pick) || (a.text || "").trim()));
-  $app.innerHTML = `
-    <div class="topbar">
-      <span class="part">${partName}</span>
-      <div class="progress"><div style="width:${(state.idx / total) * 100}%"></div></div>
-      <span class="count">${state.idx + 1} / ${total}</span>
+function checksBlock() {
+  const checks = PRACTICE_CHECKS.filter((c) => c.questions.some((qid) => !autoKind(Q_BY_ID[qid], survey.answers)));
+  if (!checks.length) return "";
+  const cur = survey.answers.checks || {};
+  return `
+    <h2 class="sv-part">선생님 확인 <small>선택 · 직접 해보시게 하고 결과를 누르면 어르신 답보다 우선 반영돼요</small></h2>
+    ${checks.map((c) => `
+      <div class="sv-q done">
+        <div class="sv-qh"><span class="sv-no">✓</span><span class="sv-text">${esc(c.text)}</span></div>
+        <div class="sv-opts">${CHECK_RESULTS.map((r) => `<button class="chip ${cur[c.id] === r.value ? "on" : ""}" data-c="${c.id}" data-v="${r.value}">${esc(r.label)}</button>`).join("")}</div>
+      </div>`).join("")}`;
+}
+
+/* 아직 안 한 것: [{ id, label }] */
+function surveyMissing() {
+  const s = survey, a = s.answers, out = [];
+  if (s.consent === null) out.push({ id: "sv-head", label: "동의" });
+  else if (s.consent && !s.name.trim()) out.push({ id: "sv-head", label: "성함" });
+  for (const q of GOAL_QUESTIONS) {
+    if (q.type === "mission") continue;
+    const ok = q.type === "multi" ? (a[q.id] || []).length > 0 : a[q.id] !== undefined;
+    if (!ok) out.push({ id: "q-" + q.id, label: q.id.slice(1) + "번" });
+  }
+  for (const q of ABILITY_QUESTIONS) if (!autoKind(q, a) && !a[q.id]) out.push({ id: "q-" + q.id, label: q.id.slice(1) + "번" });
+  return out;
+}
+
+function footHtml() {
+  const miss = surveyMissing();
+  const total = GOAL_QUESTIONS.length - 1 + ABILITY_QUESTIONS.filter((q) => !autoKind(q, survey.answers)).length + 1;
+  return `
+    <div class="sv-progress"><b>${total - miss.length}</b> / ${total}
+      ${miss.length ? `<span>남은 것: ${miss.slice(0, 5).map((m) => `<button class="s-link" data-jump="${m.id}">${esc(m.label)}</button>`).join("")}${miss.length > 5 ? ` 외 ${miss.length - 5}개` : ""}</span>` : `<span class="ok">모두 답했어요</span>`}
     </div>
-    <section class="question">
-      <div class="q-text">${esc(q.text)}</div>
-      ${q.sub ? `<p class="q-sub">${esc(q.sub)}</p>` : ""}
-      ${q.hint ? `<p class="q-hint">${esc(q.hint)}</p>` : ""}
-      <button class="speak" id="speak">🔊 읽어주기</button>
-      ${body}
-    </section>
-    <div class="nav">
-      <button class="btn ghost" id="prev">← 이전</button>
-      ${hasNext ? `<button class="btn primary" id="next" ${nextDisabled ? "disabled" : ""}>${missionEmpty ? "건너뛰기" : "다음"} →</button>` : ""}
-    </div>`;
+    <button class="s-btn" id="sv-reset">처음부터</button>
+    <button class="s-btn primary" id="sv-done" ${miss.length ? "disabled" : ""}>결과 만들기 →</button>`;
+}
 
-  document.getElementById("speak").onclick = () => speak([q.text, q.sub, q.example, ...speakOptions].filter(Boolean).join(". "));
-  document.getElementById("prev").onclick = () => { if (state.idx === 0) renderConsent(); else { state.idx--; renderQuestion(); } };
+function bindSurvey() {
+  bindNav();
+  const s = survey, a = s.answers;
+  const redraw = () => renderSurvey();
+  const $n = document.getElementById("sv-name"), $y = document.getElementById("sv-year");
+  const refreshFoot = () => { document.getElementById("foot").innerHTML = footHtml(); bindFoot(); };
+  $n.oninput = () => { s.name = $n.value; refreshFoot(); };
+  $y.oninput = () => { $y.value = $y.value.replace(/\D/g, ""); s.birthYear = $y.value; };
+  document.querySelectorAll("[data-consent]").forEach((b) => (b.onclick = () => { s.consent = b.dataset.consent === "1"; redraw(); }));
+  document.querySelectorAll("[data-say]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.say === "consent") return speak([CONSENT.title, ...CONSENT.items.map((i) => `${i.k}: ${i.v}`), CONSENT.note].join(". "));
+    const q = QUESTIONS.find((x) => x.id === b.dataset.say);
+    const opts = q.type === "ability" ? abilityOptionsFor(q).map((o) => o.label) : q.type === "mission" ? (a.Q2 || []).map((i) => Q_BY_ID.Q2.options[i].label) : q.options.map((o) => o.label);
+    speak([q.text, q.sub, q.example, ...opts].filter(Boolean).join(". "));
+  }));
 
-  if (q.type === "single") {
-    $app.querySelectorAll(".opt").forEach((b) => b.onclick = () => { state.answers[q.id] = +b.dataset.i; autoNext(); });
-  } else if (q.type === "ability") {
-    $app.querySelectorAll(".opt").forEach((b) => b.onclick = () => { state.answers[q.id] = b.dataset.kind; autoNext(); });
-  } else if (q.type === "multi") {
-    $app.querySelectorAll(".opt").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => {
+    const q = QUESTIONS.find((x) => x.id === b.dataset.q);
+    if (q.type === "single") a[q.id] = a[q.id] === +b.dataset.i ? undefined : +b.dataset.i;
+    else if (q.type === "ability") a[q.id] = a[q.id] === b.dataset.kind ? undefined : b.dataset.kind;
+    else {
       const i = +b.dataset.i;
-      let sel = [...(state.answers[q.id] || [])];
+      let sel = [...(a[q.id] || [])];
       if (q.options[i].exclusive) sel = sel.includes(i) ? [] : [i];
-      else {
-        sel = sel.filter((x) => !q.options[x].exclusive);
-        sel = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i];
-      }
-      state.answers[q.id] = sel;
-      if (q.id === "Q2" && state.answers.Q4 && !sel.includes(state.answers.Q4.pick)) delete state.answers.Q4;  // 고른 목표가 빠지면 초기화
-      renderQuestion();
-    });
-    document.getElementById("next").onclick = goNext;
-  } else if (q.type === "mission") {
-    $app.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => {
-      state.answers.Q4 = { pick: +b.dataset.pick, text: "" }; state.missionOther = false; renderQuestion();
-    });
-    document.getElementById("other").onclick = () => {
-      state.answers.Q4 = { pick: null, text: (state.answers.Q4 || {}).text || "" }; state.missionOther = true; renderQuestion();
-      const t = document.getElementById("txt"); if (t) t.focus();
-    };
-    const $t = document.getElementById("txt");
-    if ($t) $t.oninput = () => {
-      state.answers.Q4 = { pick: null, text: $t.value };
-      document.getElementById("next").textContent = ($t.value.trim() ? "다음" : "건너뛰기") + " →";
-    };
-    document.getElementById("next").onclick = goNext;
-  }
+      else { sel = sel.filter((x) => !q.options[x].exclusive); sel = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i]; }
+      a[q.id] = sel;
+      if (q.id === "Q2" && a.Q4 && Number.isInteger(a.Q4.pick) && !sel.includes(a.Q4.pick)) delete a.Q4;   // 고른 목표가 빠지면 초기화
+    }
+    if (a[q.id] === undefined) delete a[q.id];
+    redraw();
+  }));
+  document.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => {
+    const i = +b.dataset.pick;
+    a.Q4 = a.Q4 && a.Q4.pick === i ? undefined : { pick: i, text: "" };
+    if (!a.Q4) delete a.Q4;
+    s.otherOn = false; redraw();
+  }));
+  const $o = document.getElementById("sv-other");
+  if ($o) $o.onclick = () => {
+    s.otherOn = !s.otherOn;
+    if (s.otherOn) a.Q4 = { pick: null, text: (a.Q4 && a.Q4.text) || "" }; else delete a.Q4;
+    redraw();
+    if (s.otherOn) document.getElementById("sv-mission").focus();
+  };
+  const $m = document.getElementById("sv-mission");
+  if ($m) $m.oninput = () => { a.Q4 = { pick: null, text: $m.value }; };
+  document.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => {
+    const c = { ...(a.checks || {}) };
+    c[b.dataset.c] = c[b.dataset.c] === b.dataset.v ? undefined : b.dataset.v;   // 다시 누르면 취소
+    a.checks = c; redraw();
+  }));
+  bindFoot();
 }
 
-function autoNext() {
-  renderQuestion();
-  $app.querySelectorAll(".opt, #prev, #speak").forEach((b) => (b.disabled = true));
-  setTimeout(goNext, AUTO_NEXT_MS);
-}
-
-function goNext() {
-  const list = visibleQuestions();      // 앞 답에 따라 문항 수가 바뀌므로 매번 다시 계산
-  if (state.idx >= list.length - 1) return renderChecks();
-  state.idx++;
-  renderQuestion();
-}
-
-/* =========================================================
- * 선생님 실습 확인 (선택)
- * ========================================================= */
-function renderChecks() {
-  stopSpeak();
-  const checks = visibleChecks();
-  const cur = state.answers.checks || {};
-  $app.innerHTML = `
-    <div class="topbar"><span class="part">선생님 확인 (선택)</span><div class="progress"><div style="width:100%"></div></div><span class="count">마지막</span></div>
-    <section class="question checks">
-      <div class="q-text">직접 한번 해볼까요?</div>
-      <p class="q-hint">선생님이 어르신께 직접 해보시게 하고 결과를 눌러주세요. 결과는 어르신 답보다 우선 반영돼요.<br>시간이 없으면 바로 '결과 보기'를 누르셔도 돼요.</p>
-      ${checks.map((c) => `
-        <div class="check-row">
-          <div class="check-text">${esc(c.text)}</div>
-          <div class="check-btns">${CHECK_RESULTS.map((r) => `
-            <button class="chip ${cur[c.id] === r.value ? "on" : ""}" data-c="${c.id}" data-v="${r.value}">${esc(r.label)}</button>`).join("")}</div>
-        </div>`).join("")}
-    </section>
-    <div class="nav">
-      <button class="btn ghost" id="prev">← 이전</button>
-      <button class="btn primary" id="done">결과 보기 →</button>
-    </div>`;
-  $app.querySelectorAll(".chip").forEach((b) => b.onclick = () => {
-    const checksAns = { ...(state.answers.checks || {}) };
-    checksAns[b.dataset.c] = checksAns[b.dataset.c] === b.dataset.v ? undefined : b.dataset.v;   // 다시 누르면 취소
-    state.answers.checks = checksAns;
-    renderChecks();
-  });
-  document.getElementById("prev").onclick = () => { state.idx = visibleQuestions().length - 1; renderQuestion(); };
-  document.getElementById("done").onclick = finish;
+function bindFoot() {
+  document.querySelectorAll("[data-jump]").forEach((b) => (b.onclick = () => {
+    const el = document.getElementById(b.dataset.jump) || document.querySelector(".sv-head");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+  }));
+  document.getElementById("sv-reset").onclick = () => {
+    if (Object.keys(survey.answers).length && !confirm("지금까지 누른 답을 모두 지우고 처음부터 할까요?")) return;
+    const keep = { name: survey.name, birthYear: survey.birthYear, consent: survey.consent, existingId: survey.existingId };
+    survey = null;
+    renderSurvey(keep);
+  };
+  document.getElementById("sv-done").onclick = finish;
 }
 
 /* =========================================================
- * 결과 = 학생 등록
+ * 결과 만들기 = 학생 등록
  * ========================================================= */
 function finish() {
-  for (const q of ABILITY_QUESTIONS) if (autoKind(q, state.answers)) delete state.answers[q.id];
-  const answers = JSON.parse(JSON.stringify(state.answers));
+  const s = survey;
+  if (surveyMissing().length) return;
+  const name = s.name.trim(), year = s.birthYear.trim();
+  if (s.consent && year && (year.length !== 4 || +year < 1900 || +year > new Date().getFullYear())) { alert("태어난 해를 4자리로 넣어주세요 (예: 1952)"); return; }
+  if (s.consent && !s.existingId) {
+    const same = findSameStudent(name, year);
+    if (same) {
+      if (!confirm(`${name}${year ? `(${year}년생)` : ""} 님은 이미 기록이 있어요.\n같은 분이면 [확인] — 교육 계획만 새로 바뀌고 수업 기록은 그대로 남아요.\n다른 분이면 [취소]를 누르고 태어난 해를 확인해 주세요.`)) return;
+      s.existingId = same.id;
+    }
+  }
+  const answers = JSON.parse(JSON.stringify(s.answers));
+  for (const q of ABILITY_QUESTIONS) if (autoKind(q, answers)) delete answers[q.id];
   const plan = buildPlan(answers);
   let student;
-  if (state.existingId) {
+  if (s.existingId) {
     // 다시 설문: 계획만 새로 (수업 기록은 그대로)
     const db = loadDb();
-    student = db.students.find((s) => s.id === state.existingId);
+    student = db.students.find((x) => x.id === s.existingId);
     student.survey = { date: nowIso(), answers, plan };
-    student.consent = !!state.consent;
+    student.consent = !!s.consent;
+    if (s.consent) { student.name = name; student.birthYear = year; }
     student.updatedAt = nowIso(); student.synced = false;
     saveDb(db);
   } else {
-    const name = state.consent ? state.name : `참여자-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    student = createStudent({ name, birthYear: state.consent ? state.birthYear : "", consent: !!state.consent, answers, plan });
+    student = createStudent({
+      name: s.consent ? name : `참여자-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      birthYear: s.consent ? year : "", consent: !!s.consent, answers, plan,
+    });
   }
+  survey = null;
   renderResult(student, { fresh: true });
   if (sheetEnabled()) syncNow().then((r) => {
     const el = document.getElementById("sync-status");
@@ -343,7 +337,8 @@ function renderResult(student, opts = {}) {
 
   const who = `${esc(student.name)}${student.birthYear ? ` <span class="muted">(${esc(student.birthYear)}년생)</span>` : ""}`;
   $app.innerHTML = `
-    <section class="result staff">
+    <section class="result staff" data-view="result">
+      <div class="no-print">${staffNav("survey")}</div>
       <h1>${who} 님 맞춤 교육 계획</h1>
       <div class="date">설문일 ${fmtDate(student.survey.date)} · 한 회 25~30분 · 6주${student.consent ? "" : " · 개인정보 미동의(번호로 기록)"}</div>
 
@@ -377,9 +372,8 @@ function renderResult(student, opts = {}) {
         <button class="btn ghost" id="print-staff">🖨️ 선생님용 인쇄</button>
       </div>
       <div class="nav no-print">
-        ${opts.fresh && !state.fromStaff ? `<button class="btn ghost" id="home">새 설문 시작</button>` : ""}
-        ${opts.fresh && state.fromStaff ? `<button class="btn primary" id="to-student">👩‍🏫 ${esc(student.name)} 님 기록 보기 →</button>` : ""}
-        ${!opts.fresh ? `<button class="btn ghost" id="back">← ${esc(student.name)} 님 기록으로</button>` : ""}
+        ${opts.fresh ? `<button class="btn primary" id="to-student">👩‍🏫 ${esc(student.name)} 님 기록 보기 →</button>
+          <button class="btn ghost" id="home">새 설문</button>` : `<button class="btn ghost" id="back">← ${esc(student.name)} 님 기록으로</button>`}
       </div>
     </section>
 
@@ -396,8 +390,9 @@ function renderResult(student, opts = {}) {
   document.getElementById("print-elder").onclick = () => printAs("print-elder");
   document.getElementById("print-staff").onclick = () => printAs("print-staff");
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
-  on("home", () => renderStart());
+  on("home", () => renderSurvey({}));
   on("to-student", () => renderStudent(student.id));
+  bindNav();
   on("back", () => renderStudent(student.id));
   window.scrollTo(0, 0);
 }
