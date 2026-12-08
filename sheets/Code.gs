@@ -10,6 +10,7 @@
  *  - 수업기록    : 수업 한 번당 한 줄 (배운 내용 체크 + 메모). 메모는 시트에서 고쳐도 앱에 반영됨
  *  - 교육내용    : 기초·심화 교육 목록 (앱의 '📚 교육 내용'에서 고친 것). 보기용 — 고치는 건 앱에서
  *  - 예약 / 막은 날 : 앱의 '📅 예약표' (보기용 — 고치는 건 앱에서). 지운 예약은 상태 '삭제'로 남음
+ *  - 방문기록    : 앱의 '📋 방문 기록' (디지털 e숲 방문자 리스트). 보기용 — 고치는 건 앱에서
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
  */
@@ -25,12 +26,14 @@ const SHEET_CURRICULUM_DATA = '교육내용_데이터';   // 앱이 읽는 원�
 const SHEET_WEEKS = '주차별 수업';
 const SHEET_BOOKINGS = '예약';
 const SHEET_BLOCKS = '막은 날';
+const SHEET_VISITS = '방문기록';
 
 const STUDENT_HEADERS = ['학생ID', '이름', '태어난 해', '개인정보 동의', '등록일', '현재 주차', '다음 수업에 할 것', '진도(체크/전체)', '마지막 방문', '수정시각', '데이터(JSON) — 고치지 마세요'];
 const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차', '배운 내용', '체크코드', '메모', '기록시각'];
 const S_DATA = STUDENT_HEADERS.length - 1;   // 데이터(JSON) 칸 위치 (0부터)
 const BOOKING_HEADERS = ['예약ID', '날짜', '요일', '시간', '끝', '누구', '무슨 교육', '메모', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
 const BLOCK_HEADERS = ['ID', '날짜', '이유', '상태', '수정시각'];
+const VISIT_HEADERS = ['기록ID', '방문일자', '요일', '방문시간', '거주동', '성별', '이름', '연령대', '진행교육', '예약', '특이사항 / 사례', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
 
 /* ---------- 앱 → 시트 ---------- */
 function doPost(e) {
@@ -46,6 +49,7 @@ function doPost(e) {
       else if (data.action === 'addSession') addSession_(ss, data);
       else if (data.action === 'saveCurriculum') saveCurriculum_(ss, data);
       else if (data.action === 'saveSchedule') saveSchedule_(ss, data);
+      else if (data.action === 'saveVisits') saveVisits_(ss, data);
       else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
       else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
     } finally {
@@ -62,7 +66,7 @@ function doGet(e) {
   const p = e.parameter || {};
   if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss) });
+  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss), visits: readVisits_(ss) });
   return json_({ ok: true, sheet: ss.getName() });
 }
 
@@ -185,6 +189,26 @@ function readSchedule_(ss) {
       .map((r) => ({ id: r[0], date: r[1], reason: r[2], deleted: r[3] === '풀림', updatedAt: r[4] }));
   }
   return out;
+}
+
+/* ---------- 방문 기록 ---------- */
+function saveVisits_(ss, data) {
+  const sh = table_(ss, SHEET_VISITS, VISIT_HEADERS, 2);
+  (data.visits || []).forEach((v) => {
+    if (newerInSheet_(sh, v.id, 12, v.updatedAt)) return;
+    const d = v.display || {};
+    const { display, ...raw } = v;
+    upsert_(sh, [v.id, v.date, d.weekday || '', d.time || v.time || '', v.dong || '', v.gender || '', d.name || v.name || '', v.age || '',
+      v.what || '', v.reserved ? '예약' : '', v.note || '', v.deleted ? '삭제' : '', v.updatedAt || '', JSON.stringify(raw)]);
+  });
+}
+function readVisits_(ss) {
+  const sh = ss.getSheetByName(SHEET_VISITS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, VISIT_HEADERS.length).getDisplayValues()
+    .filter((r) => r[0] && r[13])
+    .map((r) => { try { return JSON.parse(r[13]); } catch (err) { return null; } })
+    .filter(Boolean);
 }
 
 /* ---------- 응답 원본 + 요약 탭 ---------- */

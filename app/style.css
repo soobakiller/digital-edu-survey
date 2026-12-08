@@ -381,6 +381,56 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
   .sv .chip { font-size: 19px; padding: 11px 14px; }
   .sv-opts, .sv-example { margin-left: 0; }
 }
+/* 방문 기록 */
+#app:has(.v-page) { max-width: 1280px; }
+.v-sum { display: grid; grid-template-columns: 1fr 1fr 2fr 1fr 1.3fr; gap: 8px; margin-bottom: 12px; }
+.v-card { background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+.v-card small { display: block; color: var(--sub); font-size: 13px; margin-bottom: 4px; }
+.v-card b { font-size: 18px; }
+.v-card.big b { font-size: 26px; color: var(--blue-dark); }
+.v-card div b { font-size: 15px; }
+.v-bars { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; align-items: end; height: 64px; }
+.v-bars div { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.v-bars i { display: block; width: 70%; min-height: 2px; background: #b99be0; border-radius: 3px 3px 0 0; }
+.v-bars span { font-size: 11px; color: var(--sub); }
+.v-bars em { position: absolute; top: -2px; font-style: normal; font-size: 11px; font-weight: 700; }
+.v-page #vq { width: 100%; margin-bottom: 10px; }
+.v-head, .v-row { display: grid; grid-template-columns: 82px 1.4fr 40px 58px 80px 1.2fr 2fr; gap: 8px; align-items: center; }
+.v-head { font-size: 13px; color: var(--sub); font-weight: 700; padding: 6px 12px; background: #fdf1d6; border-radius: 8px; }
+.v-day { display: flex; gap: 10px; align-items: baseline; margin: 14px 2px 6px; }
+.v-day b { font-size: 17px; }
+.v-day span { color: var(--sub); font-size: 14px; }
+.v-day .s-link { margin-left: auto; font-size: 14px; }
+.v-list { background: #fff; border: 1px solid #dde2e9; border-radius: 10px; overflow: hidden; }
+.v-row { width: 100%; text-align: left; font: inherit; font-size: 15px; padding: 9px 12px; background: #fff; border: 0; border-bottom: 1px solid #eef1f5; cursor: pointer; }
+.v-row:last-child { border-bottom: 0; }
+.v-row:hover { background: #f5f8fd; }
+.v-row.test { background: #faf7fe; }
+.v-time { color: var(--sub); font-size: 14px; }
+.v-name { font-weight: 700; }
+.v-res { font-style: normal; font-size: 11px; color: var(--blue-dark); background: #dfeafb; border-radius: 4px; padding: 1px 5px; font-weight: 400; }
+.v-g, .v-age { text-align: center; border-radius: 999px; font-size: 13px; padding: 2px 0; }
+.v-g.f { background: #fde7c4; } .v-g.m { background: #d6f0d8; }
+.v-age { background: #eceff3; }
+.v-age.a10, .v-age.a20 { background: #fff0b3; } .v-age.a30, .v-age.a40 { background: #d6f0d8; } .v-age.a50, .v-age.a60 { background: #d7e8fb; } .v-age.a70, .v-age.a80, .v-age.a90 { background: #eadcfb; }
+.v-dong { font-size: 14px; }
+.v-what { font-size: 14px; }
+.v-note { font-size: 14px; color: var(--sub); white-space: pre-line; }
+.v-form .c-presets button { min-width: 52px; }
+.v-namebox { display: flex; gap: 10px; align-items: center; }
+.v-namebox input { flex: 1; }
+.v-extra { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 15px; white-space: nowrap; }
+.v-extra button { width: 36px; height: 36px; border: 1px solid #c3cad5; border-radius: 8px; background: #fff; font-size: 18px; }
+.v-extra b { min-width: 18px; text-align: center; }
+.v-check { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 15px; }
+.v-check input { width: 20px !important; height: 20px; }
+@media (max-width: 900px) {
+  .v-sum { grid-template-columns: 1fr 1fr; }
+  .v-sum .wide { grid-column: 1 / -1; }
+  .v-head { display: none; }
+  .v-row { grid-template-columns: 70px 1fr 34px 50px; }
+  .v-dong, .v-what, .v-note { grid-column: 2 / -1; }
+}
 /* 예약표 */
 #app:has(.s-cal) { max-width: 1280px; }
 .c-month { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 18px; }

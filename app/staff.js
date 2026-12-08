@@ -39,6 +39,7 @@ const NAV = [
   ["home", "👥 어르신", () => renderStaffHome()],
   ["survey", "📝 설문", () => renderSurvey()],
   ["schedule", "📅 예약표", () => renderSchedule()],
+  ["visits", "📋 방문 기록", () => renderVisits()],
   ["curriculum", "📚 교육 내용", () => renderCurriculum()],
   ["settings", "⚙️ 설정", () => renderStaffSettings()],
 ];
@@ -103,6 +104,7 @@ function afterSync(r) {
   if (v.dataset.view === "student") renderStudent(v.dataset.id);
   if (v.dataset.view === "curriculum" && !document.getElementById("edit")) renderCurriculum();
   if (v.dataset.view === "schedule" && document.activeElement?.id !== "sq") renderSchedule();
+  if (v.dataset.view === "visits" && document.activeElement?.id !== "vq") renderVisits();
 }
 
 /* =========================================================
@@ -443,7 +445,7 @@ function renderStaffSettings() {
       </div>
 
       <h2>테스트 어르신</h2>
-      <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분과 예약 몇 건 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
+      <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분과 예약·방문 기록 몇 건 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
       <div class="s-row-btns">
         <button class="s-btn" id="sample-add">${nTest ? "처음 상태로 다시 넣기" : "넣기"}</button>
         ${nTest ? `<button class="s-btn danger" id="sample-del">지우기</button>` : ""}
@@ -543,7 +545,7 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController || reloadedForUpdate) return;
     const v = document.querySelector("[data-view]");
-    const busy = v && (v.dataset.view === "form" || v.dataset.view === "survey" || v.dataset.view === "day");
+    const busy = v && ["form", "survey", "day", "visitform"].includes(v.dataset.view);
     if (busy) return toast("새 버전이 있어요. 지금 하던 일을 마치고 새로고침해 주세요.");
     reloadedForUpdate = true;
     location.reload();

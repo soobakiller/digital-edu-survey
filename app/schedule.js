@@ -13,7 +13,8 @@
 
 const SCHED_KEY = "digital_edu_schedule_v1";
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
-const WHAT_PRESETS = ["스마트폰 교육", "휴대폰 교육", "컴퓨터 교육", "스마트폰/컴퓨터 교육", "스마트폰 심화 강의"];
+/* 무슨 교육: 기초교육 / 심화교육 / 기타(직접 적기) */
+const WHAT_PRESETS = ["기초교육", "심화교육", "기타"];
 
 /* 날짜가 바뀌지 않는 공휴일 (노동절·제헌절은 2026년부터 관공서 공휴일) */
 const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-01": "노동절", "05-05": "어린이날", "06-06": "현충일", "07-17": "제헌절", "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "크리스마스" };
@@ -242,6 +243,8 @@ function renderDay(date, editId = null) {
   const f = editing
     ? { time: editing.time, end: editing.end || "", people: [...(editing.people || [])], what: editing.what || "", memo: editing.memo || "", repeat: "once" }
     : { time: "", end: "", people: [], what: WHAT_PRESETS[0], memo: "", repeat: "once" };
+  // 예전 예약의 '스마트폰 교육' 같은 글은 '기타'로 보여 줌 (글은 그대로)
+  f.kind = WHAT_PRESETS.slice(0, 2).includes(f.what) ? f.what : "기타";
   const wkend = dow(date) === 0 || dow(date) === 6;
 
   const draw = () => {
@@ -285,8 +288,8 @@ function renderDay(date, editId = null) {
             <div class="c-sugg" id="sugg"></div>
           </div>
           <div class="c-f">무슨 교육
-            <div class="c-presets">${WHAT_PRESETS.map((w) => `<button type="button" class="${f.what === w ? "on" : ""}" data-what="${esc(w)}">${esc(w)}</button>`).join("")}</div>
-            <input id="what" type="text" value="${esc(f.what)}">
+            <div class="c-presets">${WHAT_PRESETS.map((w) => `<button type="button" class="${f.kind === w ? "on" : ""}" data-what="${esc(w)}">${esc(w)}</button>`).join("")}</div>
+            ${f.kind === "기타" ? `<input id="what" type="text" placeholder="무슨 교육인지 적어 주세요 (예: 컴퓨터, 키오스크)" value="${esc(f.what === "기타" ? "" : f.what)}">` : ""}
           </div>
           <label class="c-f">메모 <small>예: 동행, 못 오실 수도 있음</small><input id="memo" type="text" value="${esc(f.memo)}"></label>
           ${editing ? "" : `
@@ -318,7 +321,8 @@ function renderDay(date, editId = null) {
   const keep = () => {
     const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
     if (!document.getElementById("time")) return;
-    Object.assign(f, { time: v("time"), what: v("what"), memo: v("memo"), repeat: v("repeat") || "once" });
+    Object.assign(f, { time: v("time"), memo: v("memo"), repeat: v("repeat") || "once" });
+    if (f.kind === "기타") f.what = v("what") || "기타";
   };
   /* 사람 추가: 등록된 어르신이 딱 한 분이면 자동으로 연결 */
   const addPerson = (p) => {
@@ -375,7 +379,15 @@ function renderDay(date, editId = null) {
     if (!document.getElementById("time")) return;
     const $rep = document.getElementById("repeat");
     if ($rep) $rep.value = f.repeat;
-    document.querySelectorAll("[data-what]").forEach((b) => (b.onclick = () => { keep(); f.what = b.dataset.what; draw(); }));
+    document.querySelectorAll("[data-what]").forEach((b) => (b.onclick = () => {
+      keep();
+      const was = f.kind;
+      f.kind = b.dataset.what;
+      if (f.kind !== "기타") f.what = f.kind;
+      else if (was !== "기타") f.what = "기타";
+      draw();
+      if (f.kind === "기타") document.getElementById("what").focus();
+    }));
     document.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); keep(); f.people.splice(+b.dataset.rm, 1); draw(); document.getElementById("who").focus(); }));
 
     const $who = document.getElementById("who");
@@ -456,13 +468,13 @@ function loadSampleSchedule() {
   const who = (...ids) => ids.map((i) => { const st = getStudent(`s_test_${i}`); return st ? { name: st.name, studentId: st.id } : null; }).filter(Boolean);
   const add = (date, time, people, what, extra = {}) => s.bookings.push({ id: uid("r"), date, time, end: "", people, what, memo: "", canceled: false, updatedAt: t, synced: false, test: true, ...extra });
   for (let w = 0; w < 3; w++) {
-    add(day(w, 1), "10:00", who(1), "스마트폰 교육", { seriesId: "ser_test_1" });
-    add(day(w, 2), "14:30", who(4), "스마트폰 교육", { seriesId: "ser_test_2" });
-    add(day(w, 0), "14:30", [], "스마트폰 심화 강의", { seriesId: "ser_test_3" });
+    add(day(w, 1), "10:00", who(1), "기초교육", { seriesId: "ser_test_1" });
+    add(day(w, 2), "14:30", who(4), "기초교육", { seriesId: "ser_test_2" });
+    add(day(w, 0), "14:30", [], "심화교육", { seriesId: "ser_test_3" });
   }
-  add(day(0, 3), "14:00", who(2, 3), "스마트폰 교육", { memo: "동행" });
-  add(day(0, 4), "11:00", who(5), "스마트폰 교육");
-  add(day(1, 0), "10:30", who(6), "스마트폰 교육", { canceled: true });
+  add(day(0, 3), "14:00", who(2, 3), "기초교육", { memo: "동행" });
+  add(day(0, 4), "11:00", who(5), "심화교육");
+  add(day(1, 0), "10:30", who(6), "기초교육", { canceled: true });
   add(day(1, 3), "15:00", [{ name: "테스트손님" }], "컴퓨터 교육", { memo: "오실 수도 있고 못 오실 수도" });
   s.blocks.push({ id: `blk_${day(1, 2)}`, date: day(1, 2), reason: "복지관 행사 (테스트)", updatedAt: t, synced: false, test: true });
   saveSched(s);

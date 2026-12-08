@@ -142,6 +142,7 @@ function loadSampleData() {
   });
   saveDb(db);
   loadSampleSchedule();
+  loadSampleVisits();
   return SAMPLE_PEOPLE.length;
 }
 
@@ -152,5 +153,6 @@ function clearSampleData() {
   db.sessions = db.sessions.filter((c) => !c.test && !ids.has(c.studentId));
   saveDb(db);
   clearSampleSchedule();
+  clearSampleVisits();
   return ids.size;
 }

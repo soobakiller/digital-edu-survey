@@ -299,7 +299,7 @@ function mergeRemote(remote) {
 function pendingCount() {
   const db = loadDb();
   return db.students.filter((s) => !s.synced && !s.test).length + db.sessions.filter((c) => !c.synced && !c.test).length
-    + (loadCurriculum().synced ? 0 : 1) + schedPendingCount();
+    + (loadCurriculum().synced ? 0 : 1) + schedPendingCount() + visitsPendingCount();
 }
 
 let syncing = null;
@@ -330,8 +330,9 @@ function syncNow() {
         out.pushed++;
       }
       out.pushed += await pushSchedule();
+      out.pushed += await pushVisits();
       const remote = await sheetGet({ action: "pull" });
-      out.pulled = mergeRemote(remote) + mergeSchedule(remote.schedule);
+      out.pulled = mergeRemote(remote) + mergeSchedule(remote.schedule) + mergeVisits(remote.visits);
       // 교육 내용: 이 기기에 안 보낸 수정이 없고 시트 것이 더 최근이면 시트 것으로
       const local = loadCurriculum();
       if (remote.curriculum && local.synced && (remote.curriculum.updatedAt || "") > (local.updatedAt || "")) {
