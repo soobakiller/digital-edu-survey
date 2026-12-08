@@ -351,6 +351,36 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
   .sv-progress { flex-basis: 100%; font-size: 14px; }
   .sv-foot .s-btn { flex: 1; padding: 10px; }
 }
+/* 설문 — 어르신도 함께 보는 화면이라 크게 */
+.s-pin-sub { margin: -6px 0 6px; color: var(--sub); font-size: 18px; }
+.sv { font-size: 20px; }
+.sv h2.sv-part { font-size: 26px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 3px solid var(--ink); }
+.sv h2.sv-part small { font-size: 17px; }
+.sv-head { padding: 18px 20px; }
+.sv-who label, .sv-consent > span { font-size: 18px; }
+.sv-who input { font-size: 22px !important; padding: 12px 14px !important; }
+.sv-consent-text { font-size: 18px; }
+.sv-consent-text dl { grid-template-columns: 140px 1fr; font-size: 19px; }
+.sv-legend { font-size: 17px; gap: 16px; }
+.sv-q { padding: 18px 20px; margin-bottom: 14px; border-left-width: 6px; border-radius: 12px; }
+.sv-qh { gap: 14px; }
+.sv-no { width: 40px; height: 40px; font-size: 19px; }
+.sv-text { font-size: 25px; line-height: 1.4; }
+.sv-text small { font-size: 18px; margin-top: 4px; }
+.sv-short { font-size: 15px; }
+.sv-say { font-size: 26px; opacity: .75; }
+.sv-example { font-size: 21px; line-height: 1.5; padding: 14px 16px; margin: 12px 0 0 54px; background: #fff8e1; border: 1px solid #f0d98a; }
+.sv-opts { gap: 10px; margin: 14px 0 0 54px; }
+.sv .chip { font-size: 21px; padding: 13px 20px; border-width: 2px; border-radius: 12px; line-height: 1.3; }
+.sv .chip.k i { width: 14px; height: 14px; margin-right: 8px; }
+.sv-auto { font-size: 18px; }
+.sv-opts input { font-size: 21px !important; padding: 12px 14px !important; }
+.sv .sv-foot .s-btn { font-size: 19px; padding: 12px 20px; }
+@media (max-width: 700px) {
+  .sv-text { font-size: 22px; }
+  .sv .chip { font-size: 19px; padding: 11px 14px; }
+  .sv-opts, .sv-example { margin-left: 0; }
+}
 /* 예약표 */
 #app:has(.s-cal) { max-width: 1280px; }
 .c-month { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 18px; }

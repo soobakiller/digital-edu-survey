@@ -62,7 +62,8 @@ function openStaff() {
   const hasPin = !!localStorage.getItem(PIN_KEY);
   $app.innerHTML = `
     <section class="staff s-pin">
-      <h1>📱 스마트폰 교육</h1>
+      <h1>🌳 디지털 e숲</h1>
+      <p class="s-pin-sub">관리자 페이지</p>
       <p>${hasPin ? "PIN 번호" : "이 기기에서 쓸 PIN 번호를 정하세요 (숫자 4~6자리)"}</p>
       <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN">
       ${hasPin ? "" : `<input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="한 번 더">`}

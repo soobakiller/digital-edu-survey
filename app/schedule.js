@@ -15,8 +15,21 @@ const SCHED_KEY = "digital_edu_schedule_v1";
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 const WHAT_PRESETS = ["스마트폰 교육", "휴대폰 교육", "컴퓨터 교육", "스마트폰/컴퓨터 교육", "스마트폰 심화 강의"];
 
-/* 날짜가 바뀌지 않는 공휴일 (음력 공휴일·대체공휴일은 '막은 날'로 직접 칠해 주세요) */
-const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-05": "어린이날", "06-06": "현충일", "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "크리스마스" };
+/* 날짜가 바뀌지 않는 공휴일 (노동절·제헌절은 2026년부터 관공서 공휴일) */
+const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-01": "노동절", "05-05": "어린이날", "06-06": "현충일", "07-17": "제헌절", "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "크리스마스" };
+/* 해마다 날짜가 바뀌는 공휴일·대체공휴일·선거일
+ * 2027년: 우주항공청 2027년 월력요항 (2026.6 발표) 기준
+ * 2028년: 월력요항 발표 전 예상 날짜 — 2027년 6월쯤 발표되면 한 번 맞춰 보세요
+ * 다른 해는 설·추석 등을 '막은 날'로 직접 칠해 주세요 */
+const DATED_HOLIDAYS = {
+  "2027-02-06": "설 연휴", "2027-02-07": "설날", "2027-02-08": "설 연휴", "2027-02-09": "대체공휴일 (설날)",
+  "2027-05-03": "대체공휴일 (노동절)", "2027-05-13": "부처님오신날", "2027-07-19": "대체공휴일 (제헌절)",
+  "2027-08-16": "대체공휴일 (광복절)", "2027-09-14": "추석 연휴", "2027-09-15": "추석", "2027-09-16": "추석 연휴",
+  "2027-10-04": "대체공휴일 (개천절)", "2027-10-11": "대체공휴일 (한글날)", "2027-12-27": "대체공휴일 (크리스마스)",
+  "2028-01-26": "설 연휴", "2028-01-27": "설날", "2028-01-28": "설 연휴", "2028-04-12": "국회의원 선거",
+  "2028-05-02": "부처님오신날", "2028-10-02": "추석 연휴", "2028-10-03": "추석 · 개천절", "2028-10-04": "추석 연휴",
+  "2028-10-05": "대체공휴일 (개천절)",
+};
 
 /* ---------- 저장 ---------- */
 function loadSched() {
@@ -44,7 +57,7 @@ function bookingsOn(date) {
 function blockOf(date) {
   const b = loadSched().blocks.find((x) => x.date === date && !x.deleted);
   if (b) return { reason: b.reason || "예약 불가", holiday: false };
-  const h = FIXED_HOLIDAYS[date.slice(5)];
+  const h = DATED_HOLIDAYS[date] || FIXED_HOLIDAYS[date.slice(5)];
   return h ? { reason: h, holiday: true } : null;
 }
 
@@ -263,10 +276,7 @@ function renderDay(date, editId = null) {
         ${blk || wkend ? "" : `
         <div class="c-form">
           <div class="s-label">${editing ? "예약 고치기" : "＋ 예약 넣기"}</div>
-          <div class="c-f-row">
-            <label>시간<input id="time" type="time" step="600" min="08:00" max="19:00" value="${f.time}"></label>
-            <label><span>끝 <small>(강의처럼 길 때만)</small></span><input id="end" type="time" step="600" value="${f.end}"></label>
-          </div>
+          <label class="c-f c-time">시간<input id="time" type="time" step="600" min="08:00" max="19:00" value="${f.time}"></label>
           <div class="c-f">누구 <small>이름을 치면 찾아줘요 · 여러 분이면 계속 추가</small>
             <div class="c-people">
               ${f.people.map((p, i) => `<span class="c-chip ${p.studentId ? "linked" : ""}">${esc(p.name)}${p.birthYear ? `<small>${esc(p.birthYear)}</small>` : ""}<button data-rm="${i}" title="빼기">×</button></span>`).join("")}
@@ -298,7 +308,7 @@ function renderDay(date, editId = null) {
         ${wkend ? `<p class="s-sub">주말이에요.</p>` : `
         <div class="c-blockbox">
           ${blk && !blk.holiday ? `<button class="s-btn" id="unblock">막기 풀기</button>`
-            : blk ? `<span class="s-sub">공휴일은 자동으로 막혀요.</span>`
+            : blk ? `<span class="s-sub">공휴일은 자동으로 빨갛게 표시돼요.</span>`
             : `<input id="reason" type="text" placeholder="이유 (예: 복지관 행사, 휴관)"><button class="s-btn danger" id="block">🚫 이 날 막기</button>`}
         </div>`}
       </section>`;
@@ -308,7 +318,7 @@ function renderDay(date, editId = null) {
   const keep = () => {
     const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ""; };
     if (!document.getElementById("time")) return;
-    Object.assign(f, { time: v("time"), end: v("end"), what: v("what"), memo: v("memo"), repeat: v("repeat") || "once" });
+    Object.assign(f, { time: v("time"), what: v("what"), memo: v("memo"), repeat: v("repeat") || "once" });
   };
   /* 사람 추가: 등록된 어르신이 딱 한 분이면 자동으로 연결 */
   const addPerson = (p) => {
@@ -395,7 +405,6 @@ function renderDay(date, editId = null) {
       keep(); takeTyped();
       const msg = (t) => (document.getElementById("msg").textContent = t);
       if (!f.time) return msg("시간을 넣어주세요");
-      if (f.end && f.end <= f.time) return msg("끝나는 시간이 시작보다 늦어야 해요");
       if (!f.people.length && !f.what) return msg("누구인지 또는 무슨 교육인지 넣어주세요");
 
       // 같은 분이 그날 이미 예약돼 있으면 한 번 물어봄
@@ -449,7 +458,7 @@ function loadSampleSchedule() {
   for (let w = 0; w < 3; w++) {
     add(day(w, 1), "10:00", who(1), "스마트폰 교육", { seriesId: "ser_test_1" });
     add(day(w, 2), "14:30", who(4), "스마트폰 교육", { seriesId: "ser_test_2" });
-    add(day(w, 0), "14:30", [], "스마트폰 심화 강의", { end: "17:00", seriesId: "ser_test_3" });
+    add(day(w, 0), "14:30", [], "스마트폰 심화 강의", { seriesId: "ser_test_3" });
   }
   add(day(0, 3), "14:00", who(2, 3), "스마트폰 교육", { memo: "동행" });
   add(day(0, 4), "11:00", who(5), "스마트폰 교육");

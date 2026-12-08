@@ -379,7 +379,7 @@ function renderResult(student, opts = {}) {
 
     <section class="handout">
       <h1>${esc(student.name)} 님의 스마트폰 교실</h1>
-      <p class="h-sub">한 번에 30분 · 6주 동안 함께 배워요</p>
+      <p class="h-sub">디지털 e숲 · 한 번에 30분 · 6주 동안 함께 배워요</p>
       <table class="h-table">
         <thead><tr><th>주차</th><th>배울 것</th><th>집에서 해볼 것</th></tr></thead>
         <tbody>${handoutRows}</tbody>
