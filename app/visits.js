@@ -127,8 +127,6 @@ function renderVisits() {
   if (!visitMonth) visitMonth = todayStr().slice(0, 7);
   const [y, m] = visitMonth.split("-").map(Number);
   const all = visitsInMonth(visitMonth);
-  const q = visitQuery.replace(/\s/g, "");
-  const list = q ? all.filter((v) => [v.name, v.dong, v.what, v.note, v.age, v.gender].join("").replace(/\s/g, "").includes(q)) : all;
 
   // 이번 달 요약
   const people = all.reduce((n, v) => n + headCount(v), 0);
@@ -137,9 +135,6 @@ function renderVisits() {
   const top = (c, n = 4) => Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n);
   const maxAge = Math.max(1, ...AGE_GROUPS.map((a) => age[a] || 0));
 
-  const byDay = {};
-  list.forEach((v) => (byDay[v.date] = byDay[v.date] || []).push(v));
-  const days = Object.keys(byDay).sort().reverse();   // 최근 날짜가 위로
 
   // 오늘 예약: 오시면 한 번 눌러 바로 기록
   const today = todayStr();
@@ -191,14 +186,8 @@ function renderVisits() {
       </div>
       </details>
 
-      <input id="vq" type="search" autocomplete="off" placeholder="🔍 이름·동네·내용으로 찾기" value="${esc(visitQuery)}">
-      ${days.length ? `
-        <div class="v-head"><span>시간</span><span>이름</span><span>성별</span><span>연령대</span><span>거주동</span><span>진행 내용</span><span>특이사항 · 사례</span></div>
-        ${days.map((d) => `
-          <div class="v-day"><b>${dayLabel(d)}</b> <span>${byDay[d].length}건 · ${byDay[d].reduce((n, v) => n + headCount(v), 0)}명</span>
-            <button class="s-link" data-addday="${d}">＋ 이 날 추가</button></div>
-          <div class="v-list">${byDay[d].map(row).join("")}</div>`).join("")}`
-        : `<div class="s-empty">${q ? "찾는 기록이 없어요" : "이번 달 방문 기록이 없어요 — ＋ 방문 기록으로 남겨 주세요"}</div>`}
+      <input id="vq" type="search" autocomplete="off" placeholder="🔍 이름·동네·내용으로 찾기 — 이름을 치면 다시 오신 분을 바로 기록할 수 있어요" value="${esc(visitQuery)}">
+      <div id="v-body">${visitListHtml(all, row)}</div>
     </section>`;
 
   bindNav();
@@ -206,13 +195,12 @@ function renderVisits() {
   document.getElementById("prev").onclick = () => go(-1);
   document.getElementById("next").onclick = () => go(1);
   const $t = document.getElementById("thism");
-  if ($t) $t.onclick = () => { visitMonth = todayStr().slice(0, 7); renderVisits(); };
-  document.getElementById("add").onclick = () => renderVisitForm(null, visitMonth === todayStr().slice(0, 7) ? todayStr() : `${visitMonth}-01`);
+  if ($t) $t.onclick = () => { visitMonth = today.slice(0, 7); renderVisits(); };
+  const dayForNew = visitMonth === today.slice(0, 7) ? today : `${visitMonth}-01`;
+  document.getElementById("add").onclick = () => renderVisitForm(null, dayForNew);
   document.getElementById("csv").onclick = () => downloadVisitsCsv(visitMonth);
   const $sum = document.querySelector(".v-sumbox");
   $sum.ontoggle = () => { visitSumOpen = $sum.open; $sum.querySelector("summary small").textContent = $sum.open ? "접기" : "자세히"; };
-  document.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.v)));
-  document.querySelectorAll("[data-addday]").forEach((b) => (b.onclick = () => renderVisitForm(null, b.dataset.addday)));
   document.querySelectorAll("[data-bkv]").forEach((btn) => (btn.onclick = () => {
     const b = todayBk.find((x) => x.id === btn.dataset.bkv);
     const done = visitOfBooking(b);
@@ -222,14 +210,46 @@ function renderVisits() {
     renderVisits();
     toast(v.gender && v.dong ? "기록했어요" : "기록했어요 — 성별·동네는 줄을 눌러 채워 주세요");
   }));
+
+  // 목록 부분 (찾기 때마다 이것만 다시 그림)
+  const bindBody = () => {
+    document.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.v)));
+    document.querySelectorAll("[data-addday]").forEach((b) => (b.onclick = () => renderVisitForm(null, b.dataset.addday)));
+    const who = visitQuery.trim() ? visitorSuggestions(visitQuery) : [];
+    document.querySelectorAll("[data-qv]").forEach((b) => (b.onclick = () => renderVisitForm(null, today, who[+b.dataset.qv])));
+  };
+  bindBody();
   const $q = document.getElementById("vq");
-  $q.oninput = () => { visitQuery = $q.value; const p = $q.selectionStart; renderVisits(); const n = document.getElementById("vq"); n.focus(); n.setSelectionRange(p, p); };
+  $q.oninput = () => { visitQuery = $q.value; document.getElementById("v-body").innerHTML = visitListHtml(all, row); bindBody(); };
+}
+
+/* 찾기 결과 + 날짜별 목록 (찾을 때는 이 부분만 다시 그림 — 입력칸을 다시 그리면 한글이 자모로 끊김) */
+function visitListHtml(all, row) {
+  const q = visitQuery.replace(/\s/g, "");
+  const list = q ? all.filter((v) => [v.name, v.dong, v.what, v.note, v.age, v.gender].join("").replace(/\s/g, "").includes(q)) : all;
+  const byDay = {};
+  list.forEach((v) => (byDay[v.date] = byDay[v.date] || []).push(v));
+  const days = Object.keys(byDay).sort().reverse();   // 최근 날짜가 위로
+  // 이름을 치면: 등록된 어르신·예전 방문자 → 누르면 오늘 방문으로 바로 기록
+  const who = q ? visitorSuggestions(visitQuery) : [];
+  return `${who.length ? `<div class="v-quick">
+      <div class="v-quick-h">🙋 다시 오셨나요? <small>누르면 지난번 성별·연령대·동네·진행 내용이 채워진 기록 양식이 열려요 → 저장만 누르면 끝</small></div>
+      <div class="v-quick-list">${who.map((x, i) => `<button data-qv="${i}"><b>${esc(x.name)}</b> <small>${esc(x.sub)}</small><em>＋ 오늘 방문</em></button>`).join("")}</div>
+    </div>` : ""}
+    ${days.length ? `
+        <div class="v-head"><span>시간</span><span>이름</span><span>성별</span><span>연령대</span><span>거주동</span><span>진행 내용</span><span>특이사항 · 사례</span></div>
+        ${days.map((d) => `
+          <div class="v-day"><b>${dayLabel(d)}</b> <span>${byDay[d].length}건 · ${byDay[d].reduce((n, v) => n + headCount(v), 0)}명</span>
+            <button class="s-link" data-addday="${d}">＋ 이 날 추가</button></div>
+          <div class="v-list">${byDay[d].map(row).join("")}</div>`).join("")}`
+        : `<div class="s-empty">${q ? "이번 달에는 찾는 기록이 없어요" : "이번 달 방문 기록이 없어요 — ＋ 방문 기록으로 남겨 주세요"}</div>`}`;
 }
 
 /* =========================================================
  * 방문 기록 넣기 / 고치기
  * ========================================================= */
-function renderVisitForm(id, date) {
+/* who: { name, student? } 를 주면 그분으로 미리 채움 (찾기에서 '다시 오셨나요?'를 눌렀을 때) */
+function renderVisitForm(id, date, who) {
   if (!staffUnlocked) return openStaff();
   const old = id ? loadVisits().find((v) => v.id === id) : null;
   const now = new Date();
@@ -294,7 +314,9 @@ function renderVisitForm(id, date) {
     if (x.student && x.student.birthYear) f.age = ageOfYear(x.student.birthYear);
     const prev = lastVisitByName(x.name);
     if (prev) { f.gender = f.gender || prev.gender || ""; f.age = f.age || prev.age || ""; f.dong = prev.dong || f.dong; }
+    return prev;
   };
+  if (who && !old) { const prev = pickName(who); if (prev && prev.what) f.what = prev.what.replace(/\(예약\)$/, ""); }
 
   const bind = (booked) => {
     bindNav();

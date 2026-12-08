@@ -175,7 +175,7 @@ function renderSchedule() {
     weeks.push([0, 1, 2, 3, 4].map((i) => { const x = new Date(d); x.setDate(x.getDate() + i); return ymd(x); }));
   }
   const today = todayStr();
-  const q = schedQuery.replace(/\s/g, "");
+  let q = "";
   const hit = (b) => q && (b.people || []).some((p) => p.name.replace(/\s/g, "").includes(q));
 
   const cell = (date) => {
@@ -189,9 +189,19 @@ function renderSchedule() {
     </button>`;
   };
 
-  // 이름 검색 결과: 이번 달 + 앞으로의 예약
-  const found = q ? loadSched().bookings.filter((b) => !b.deleted && hit(b) && (b.date.slice(0, 7) === schedMonth || b.date >= today))
-    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) : [];
+  // 검색 결과 + 달력 (검색할 때는 이 부분만 다시 그림 — 입력칸을 다시 그리면 한글이 자모로 끊김)
+  const body = () => {
+    q = schedQuery.replace(/\s/g, "");
+    // 이름 검색 결과: 이번 달 + 앞으로의 예약
+    const found = q ? loadSched().bookings.filter((b) => !b.deleted && hit(b) && (b.date.slice(0, 7) === schedMonth || b.date >= today))
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) : [];
+    return `${q ? `<div class="c-found">${found.length ? found.map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${esc(bookingText(b))}${b.canceled ? " (취소)" : ""}</button>`).join("") : `<span class="s-sub">예약이 없어요</span>`}</div>` : ""}
+      <div class="c-grid">
+        ${["월", "화", "수", "목", "금"].map((w) => `<div class="c-wd">${w}</div>`).join("")}
+        ${weeks.map((w) => w.map(cell).join("")).join("")}
+      </div>`;
+  };
+  const bindDays = () => document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
 
   $app.innerHTML = `
     <section class="staff s-cal" data-view="schedule">
@@ -206,11 +216,7 @@ function renderSchedule() {
         <button class="s-btn primary" id="add-today">＋ 오늘 예약</button>
       </div>
       <input id="sq" type="search" autocomplete="off" placeholder="🔍 이름으로 예약 찾기" value="${esc(schedQuery)}">
-      ${q ? `<div class="c-found">${found.length ? found.map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${esc(bookingText(b))}${b.canceled ? " (취소)" : ""}</button>`).join("") : `<span class="s-sub">예약이 없어요</span>`}</div>` : ""}
-      <div class="c-grid">
-        ${["월", "화", "수", "목", "금"].map((w) => `<div class="c-wd">${w}</div>`).join("")}
-        ${weeks.map((w) => w.map(cell).join("")).join("")}
-      </div>
+      <div id="cal-body">${body()}</div>
       <p class="s-sub s-hint">날짜를 누르면 예약을 넣거나 고칠 수 있어요. 행사·휴무 날은 날짜를 눌러 <b>🚫 이 날 막기</b>를 하면 빨갛게 표시되고 예약을 받지 않아요.</p>
     </section>`;
 
@@ -221,15 +227,9 @@ function renderSchedule() {
   const $t = document.getElementById("thism");
   if ($t) $t.onclick = () => { schedMonth = today.slice(0, 7); renderSchedule(); };
   document.getElementById("add-today").onclick = () => renderDay(today);
-  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
+  bindDays();
   const $q = document.getElementById("sq");
-  $q.oninput = () => {
-    schedQuery = $q.value;
-    const pos = $q.selectionStart;
-    renderSchedule();
-    const n = document.getElementById("sq");
-    n.focus(); n.setSelectionRange(pos, pos);
-  };
+  $q.oninput = () => { schedQuery = $q.value; document.getElementById("cal-body").innerHTML = body(); bindDays(); };
 }
 
 /* =========================================================

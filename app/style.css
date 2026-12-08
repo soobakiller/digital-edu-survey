@@ -618,3 +618,12 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .v-sumbox .v-sum { margin-bottom: 0; }
 .s-nav .ns { display: none; }
 @media (max-width: 560px) { .s-nav .nl { display: none; } .s-nav .ns { display: inline; } }
+
+/* ---------- 📋 찾기 → 다시 오신 분 바로 기록 ---------- */
+.v-quick { background: #f1f9f3; border: 1px solid #bfe3c9; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+.v-quick-h { font-weight: 700; margin-bottom: 8px; }
+.v-quick-h small { font-weight: 400; color: var(--sub); font-size: 13px; margin-left: 6px; }
+.v-quick-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.v-quick-list button { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 16px; padding: 9px 12px; border: 1px solid #9fd2ad; border-radius: 10px; background: #fff; cursor: pointer; }
+.v-quick-list small { color: var(--sub); font-size: 13px; }
+.v-quick-list em { font-style: normal; background: #3fae6a; color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; font-weight: 700; }
