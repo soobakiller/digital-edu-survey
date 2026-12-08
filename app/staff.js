@@ -37,23 +37,36 @@ const sessionText = (s, c) => c.checked
  * 위 메뉴 (모든 화면 공통)
  * ========================================================= */
 const NAV = [
-  ["home", "👥 어르신", () => renderStaffHome()],
-  ["survey", "📝 설문", () => renderSurvey()],
+  ["home", "👥 어르신 · 설문", () => renderStaffHome(), "👥 어르신"],
+  ["edu", "🎓 교육 · 예약", () => openEdu(), "🎓 교육"],
+  ["visits", "📋 방문 기록", () => renderVisits(), "📋 방문"],
+  ["settings", "⚙️ 설정", () => renderStaffSettings(), "⚙️"],
+];   // 4번째 = 좁은 화면(휴대폰)에서 보이는 짧은 이름
+/* 🎓 교육 · 예약 안의 작은 탭 */
+const EDU_SUBS = [
   ["schedule", "📅 예약표", () => renderSchedule()],
-  ["visits", "📋 방문 기록", () => renderVisits()],
   ["stats", "📊 통계", () => renderStats()],
   ["curriculum", "📚 교육 내용", () => renderCurriculum()],
-  ["settings", "⚙️ 설정", () => renderStaffSettings()],
 ];
+const NAV_PARENT = { survey: "home", schedule: "edu", stats: "edu", curriculum: "edu" };
+let eduSub = "schedule";                 // 교육 · 예약을 누르면 마지막에 보던 작은 탭으로
+function openEdu() { (EDU_SUBS.find(([k]) => k === eduSub) || EDU_SUBS[0])[2](); }
+const surveyInProgress = () => !!(survey && (survey.name || Object.keys(survey.answers).length));
+
 function staffNav(active) {
-  return `<nav class="s-nav">${NAV.map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-nav="${k}">${label}${k === "survey" && survey && (survey.name || Object.keys(survey.answers).length) && active !== "survey" ? ` <i class="s-dot" title="작성 중인 설문"></i>` : ""}</button>`).join("")}
-    <button class="s-lock" data-nav="lock" title="잠그기">🔒</button></nav>`;
+  const top = NAV_PARENT[active] || active;
+  if (top === "edu") eduSub = active;
+  const dot = (k) => (k === "home" && active !== "survey" && surveyInProgress() ? ` <i class="s-dot" title="작성 중인 설문"></i>` : "");
+  return `<nav class="s-nav">${NAV.map(([k, label, , short]) => `<button class="${k === top ? "on" : ""}" data-nav="${k}" title="${label}"><span class="nl">${label}</span><span class="ns">${short}</span>${dot(k)}</button>`).join("")}
+    <button class="s-lock" data-nav="lock" title="잠그기">🔒</button></nav>
+    ${top === "edu" ? `<nav class="s-subnav">${EDU_SUBS.map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-sub="${k}">${label}</button>`).join("")}</nav>` : ""}`;
 }
 function bindNav() {
   document.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => {
     if (b.dataset.nav === "lock") return lockStaff();
     NAV.find(([k]) => k === b.dataset.nav)[2]();
   }));
+  document.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => EDU_SUBS.find(([k]) => k === b.dataset.sub)[2]()));
 }
 
 /* =========================================================
@@ -125,6 +138,7 @@ function renderStaffHome(query = "") {
         <input id="q" type="search" autocomplete="off" placeholder="🔍 이름 또는 태어난 해" value="${esc(query)}">
         <button class="s-btn primary" id="new">＋ 새 어르신 설문</button>
       </div>
+      ${surveyInProgress() ? `<div class="s-resume">📝 작성 중인 설문이 있어요${survey.name ? ` — <b>${esc(survey.name)}</b>` : ""} <button class="s-btn primary" id="resume">이어서 하기</button></div>` : ""}
       ${sheetEnabled() ? `<div class="s-sync">${n ? `시트로 보낼 기록 ${n}건` : "시트와 맞춰져 있어요"} <button class="s-link" id="sync">🔄 동기화</button></div>` : ""}
       <div class="s-tabs" id="tabs"></div>
       <div class="s-list" id="list"></div>
@@ -157,6 +171,8 @@ function renderStaffHome(query = "") {
   if (!query) $q.focus();
 
   document.getElementById("new").onclick = () => renderSurvey({});
+  const $r = document.getElementById("resume");
+  if ($r) $r.onclick = () => renderSurvey();
   bindNav();
   const $s = document.getElementById("sync");
   if ($s) $s.onclick = async () => { $s.disabled = true; $s.textContent = "동기화 중…"; afterSync(await syncNow()); };

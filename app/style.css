@@ -590,3 +590,31 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
   .t-kv { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) { .s-nav { gap: 0; } .s-nav button { padding: 9px 9px; font-size: 15px; } }
+
+/* ---------- 🎓 교육 · 예약 작은 탭 / 이어서 할 설문 ---------- */
+.s-subnav { display: flex; gap: 6px; margin: -6px 0 14px; overflow-x: auto; }
+.s-subnav button { font: inherit; font-size: 15px; padding: 7px 14px; border: 1px solid #dde2e9; border-radius: 999px; background: #fff; color: var(--sub); white-space: nowrap; cursor: pointer; }
+.s-subnav button.on { background: #e8f0fd; border-color: var(--blue); color: var(--blue-dark); font-weight: 700; }
+.s-resume { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff6e8; border: 1px solid #f3c98b; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 16px; }
+.s-resume .s-btn { margin-left: auto; }
+
+/* ---------- 📋 오늘 예약 → 한 번에 방문 기록 ---------- */
+.v-today { background: #eef5ff; border: 1px solid #c9dcf8; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+.v-today-h { font-weight: 700; margin-bottom: 8px; }
+.v-today-h small { font-weight: 400; color: var(--sub); font-size: 13px; margin-left: 6px; }
+.v-today-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.v-bk { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 16px; padding: 10px 14px; border: 1px solid #9fc0ef; border-radius: 10px; background: #fff; cursor: pointer; }
+.v-bk span { color: var(--sub); font-size: 14px; }
+.v-bk em { font-style: normal; background: var(--blue); color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; font-weight: 700; }
+.v-bk.done { border-color: #cfe7d6; background: #f3fbf5; }
+.v-bk.done em { background: #3fae6a; }
+.v-sumbox { margin-bottom: 12px; }
+.v-sumbox > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 14px; font-size: 16px; }
+.v-sumbox > summary::-webkit-details-marker { display: none; }
+.v-sumbox > summary b { color: var(--blue-dark); }
+.v-sumbox > summary span { color: var(--sub); font-size: 15px; }
+.v-sumbox > summary small { margin-left: auto; color: var(--blue); font-size: 14px; }
+.v-sumbox[open] > summary { margin-bottom: 8px; }
+.v-sumbox .v-sum { margin-bottom: 0; }
+.s-nav .ns { display: none; }
+@media (max-width: 560px) { .s-nav .nl { display: none; } .s-nav .ns { display: inline; } }
