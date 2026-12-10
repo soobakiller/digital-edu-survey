@@ -322,9 +322,10 @@ function renderSessionForm(id) {
       // 기록할 주차: 체크한 주차 중 가장 앞 / 심화만 했으면 0
       const weeks = [...checked, ...unchecked].filter((k) => k.startsWith("w")).map((k) => +/^w(\d+):/.exec(k)[1]);
       const week = weeks.length ? Math.min(...weeks) : [...checked, ...unchecked].length ? 0 : f.week;
-      addSession({ studentId: s.id, date: f.date, week, checked, unchecked, ...(hard.length ? { hard } : {}), memo: f.memo.trim() });
+      const c = addSession({ studentId: s.id, date: f.date, week, checked, unchecked, ...(hard.length ? { hard } : {}), memo: f.memo.trim() });
+      const av = autoVisitFromLesson(getStudent(s.id), c);     // 📋 방문 기록도 자동으로 (이미 있으면 그대로)
       const nowDone = progressOf(getStudent(s.id)).finished;
-      toast(!p.finished && nowDone ? "🎉 6주 과정을 모두 마쳤어요 — 수강완료로 옮겼어요" : "저장했어요");
+      toast((!p.finished && nowDone ? "🎉 6주 과정을 모두 마쳤어요 — 수강완료로 옮겼어요" : "저장했어요") + (av ? " · 방문 기록도 남겼어요" : ""));
       renderStudent(s.id);
       if (sheetEnabled()) syncNow().then(afterSync);
     };

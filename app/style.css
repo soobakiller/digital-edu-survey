@@ -598,16 +598,23 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-resume { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff6e8; border: 1px solid #f3c98b; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 16px; }
 .s-resume .s-btn { margin-left: auto; }
 
-/* ---------- 📋 오늘 예약 → 한 번에 방문 기록 ---------- */
-.v-today { background: #eef5ff; border: 1px solid #c9dcf8; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
-.v-today-h { font-weight: 700; margin-bottom: 8px; }
-.v-today-h small { font-weight: 400; color: var(--sub); font-size: 13px; margin-left: 6px; }
-.v-today-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.v-bk { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 16px; padding: 10px 14px; border: 1px solid #9fc0ef; border-radius: 10px; background: #fff; cursor: pointer; }
-.v-bk span { color: var(--sub); font-size: 14px; }
-.v-bk em { font-style: normal; background: var(--blue); color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; font-weight: 700; }
-.v-bk.done { border-color: #cfe7d6; background: #f3fbf5; }
-.v-bk.done em { background: #3fae6a; }
+/* ---------- 📋 방문 기록: 버튼 하나 + 짧은 양식 ---------- */
+.v-badge { font-style: normal; display: inline-block; min-width: 22px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #fff; color: var(--blue-dark); font-size: 14px; font-weight: 700; }
+.v-tip { margin: -4px 0 12px; font-size: 14px; }
+.v-when { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.v-when label { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+.v-when input { width: auto; }
+.v-q { display: block; font-size: 18px; margin-bottom: 6px; }
+.v-bkpick { background: #eef5ff; border: 1px solid #c9dcf8; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.v-bkpick small { display: block; color: var(--sub); font-size: 13px; margin-bottom: 6px; }
+.v-bkpick button.done { background: #f3fbf5; border-color: #9fd2ad; color: #2d7a47; }
+.v-more { border: 1px solid #dde2e9; border-radius: 10px; background: #fff; margin: 4px 0 12px; }
+.v-more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 12px 14px; font-size: 16px; }
+.v-more > summary::-webkit-details-marker { display: none; }
+.v-more > summary small { margin-left: auto; color: var(--blue); font-size: 14px; }
+.v-more[open] > summary { border-bottom: 1px solid #eef1f5; }
+.v-more > .c-f, .v-more > .v-check { padding: 0 14px; }
+.v-more > .v-check { display: block; padding-bottom: 12px; }
 .v-sumbox { margin-bottom: 12px; }
 .v-sumbox > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 14px; font-size: 16px; }
 .v-sumbox > summary::-webkit-details-marker { display: none; }
@@ -619,11 +626,3 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-nav .ns { display: none; }
 @media (max-width: 560px) { .s-nav .nl { display: none; } .s-nav .ns { display: inline; } }
 
-/* ---------- 📋 찾기 → 다시 오신 분 바로 기록 ---------- */
-.v-quick { background: #f1f9f3; border: 1px solid #bfe3c9; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
-.v-quick-h { font-weight: 700; margin-bottom: 8px; }
-.v-quick-h small { font-weight: 400; color: var(--sub); font-size: 13px; margin-left: 6px; }
-.v-quick-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.v-quick-list button { display: flex; align-items: center; gap: 8px; font: inherit; font-size: 16px; padding: 9px 12px; border: 1px solid #9fd2ad; border-radius: 10px; background: #fff; cursor: pointer; }
-.v-quick-list small { color: var(--sub); font-size: 13px; }
-.v-quick-list em { font-style: normal; background: #3fae6a; color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 14px; font-weight: 700; }
