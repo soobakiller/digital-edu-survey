@@ -1,6 +1,7 @@
 /* 오프라인에서도 설문이 열리도록 앱 파일을 기기에 저장해 두는 서비스 워커
  * - 인터넷이 되면 항상 최신 파일을 받아 쓰고(그리고 저장), 안 되면 저장해 둔 파일을 씀
- * - 파일 목록이 바뀌면 CACHE 이름의 숫자를 올려주세요
+ * - CACHE 이름은 배포할 때 GitHub가 자동으로 바꿔요 (.github/workflows/pages.yml) — 손으로 올릴 필요 없음
+ * - 새 .js 파일을 만들면 아래 FILES 목록에만 추가해 주세요
  */
 const CACHE = "survey-app-v17";
 const FILES = [

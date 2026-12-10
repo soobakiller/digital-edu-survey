@@ -475,6 +475,19 @@ function renderStaffSettings() {
         ${st.url ? `<button class="s-btn danger" id="off">연결 끊기</button>` : ""}
       </div>
 
+      <h2>공휴일 넣기</h2>
+      ${(() => {
+        const years = holidayYears();
+        const next = String(new Date().getFullYear() + 1);
+        return `<p class="s-sub">매년 같은 날(신정·삼일절·어린이날·광복절·크리스마스 등)은 자동이에요. 설·추석·부처님오신날·대체공휴일처럼 해마다 바뀌는 날은
+          <b>${years.length ? years.join("·") + "년" : "아직 없음"}</b>까지 들어 있어요.</p>
+        ${years.includes(next) ? "" : `<p class="s-warn-box">⚠ <b>${next}년</b> 설·추석 등이 아직 없어요. 매년 6월쯤 나오는 다음 해 <b>월력요항</b>(우주항공청, '${next}년 공휴일'로 검색)을 보고 아래에 넣어 주세요.</p>`}`;
+      })()}
+      <textarea id="hol" rows="4" placeholder="한 줄에 하루씩 — 날짜 이름&#10;2029-02-12 설날&#10;2029-02-13 설 연휴&#10;2029-09-21 추석"></textarea>
+      <p class="s-msg" id="hol-msg"></p>
+      <div class="s-row-btns"><button class="s-btn primary" id="hol-add">공휴일로 넣기</button></div>
+      <p class="s-sub">넣은 날은 예약표에 빨갛게 표시되고 예약을 받지 않아요. 잘못 넣었으면 예약표에서 그 날짜를 눌러 <b>공휴일에서 빼기</b>. 시트를 연결하면 모든 기기에 같이 들어가요.</p>
+
       <h2>테스트 어르신</h2>
       <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분과 예약·방문 기록 몇 건 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
       <div class="s-row-btns">
@@ -520,6 +533,16 @@ function renderStaffSettings() {
     if (!confirm("구글 시트 연결을 끊을까요? (시트와 이 기기의 기록은 그대로 남아요)")) return;
     localStorage.removeItem(SHEET_SETTINGS_KEY);
     renderStaffSettings();
+  };
+  document.getElementById("hol-add").onclick = () => {
+    const $m = document.getElementById("hol-msg");
+    const { ok, bad } = parseHolidayLines(document.getElementById("hol").value);
+    if (!ok.length) return ($m.textContent = bad.length ? `⚠ 날짜를 못 읽었어요: ${bad.join(" / ")} — 예: 2029-02-12 설날` : "⚠ 넣을 날짜를 적어 주세요");
+    ok.forEach((h) => setBlock(h.date, h.reason, true));
+    if (sheetEnabled()) syncNow().then(afterSync);
+    toast(`공휴일 ${ok.length}일을 넣었어요`);
+    renderStaffSettings();
+    if (bad.length) document.getElementById("hol-msg").textContent = `⚠ 이 줄은 못 읽어서 빼고 넣었어요: ${bad.join(" / ")}`;
   };
   document.getElementById("sample-add").onclick = () => { toast(`테스트 어르신 ${loadSampleData()}분을 넣었어요`); renderStaffHome(); };
   const $del = document.getElementById("sample-del");

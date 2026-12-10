@@ -24,6 +24,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # 버전 번호를 배포할 때마다 자동으로 바꿈 (손으로 올릴 필요 없음)
+      # index.html 의 ?v=… 와 sw.js 의 CACHE 이름을 이번 커밋 번호로 바꿔서, 태블릿이 새 파일을 바로 받게 함
+      - name: Stamp version
+        run: |
+          V="${GITHUB_SHA::7}"
+          sed -i -E "s/\?v=[0-9A-Za-z]+/?v=$V/g" app/index.html
+          sed -i -E "s/survey-app-v?[0-9A-Za-z]+/survey-app-$V/" app/sw.js
+          echo "version $V"
+          grep -c "?v=$V" app/index.html
+          grep "const CACHE" app/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

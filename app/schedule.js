@@ -21,7 +21,7 @@ const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-01": "노�
 /* 해마다 날짜가 바뀌는 공휴일·대체공휴일·선거일
  * 2027년: 우주항공청 2027년 월력요항 (2026.6 발표) 기준
  * 2028년: 월력요항 발표 전 예상 날짜 — 2027년 6월쯤 발표되면 한 번 맞춰 보세요
- * 다른 해는 설·추석 등을 '막은 날'로 직접 칠해 주세요 */
+ * 다른 해는 앱의 ⚙️ 설정 → '공휴일 넣기'로 넣으면 돼요 (코드를 고칠 필요 없음, 시트로 모든 기기에 공유) */
 const DATED_HOLIDAYS = {
   "2027-02-06": "설 연휴", "2027-02-07": "설날", "2027-02-08": "설 연휴", "2027-02-09": "대체공휴일 (설날)",
   "2027-05-03": "대체공휴일 (노동절)", "2027-05-13": "부처님오신날", "2027-07-19": "대체공휴일 (제헌절)",
@@ -57,7 +57,7 @@ function bookingsOn(date) {
 /* 그날 막혀 있으면 { reason, holiday } / 아니면 null */
 function blockOf(date) {
   const b = loadSched().blocks.find((x) => x.date === date && !x.deleted);
-  if (b) return { reason: b.reason || "예약 불가", holiday: false };
+  if (b) return { reason: b.reason || "예약 불가", holiday: !!b.holiday, stored: true };
   const h = DATED_HOLIDAYS[date] || FIXED_HOLIDAYS[date.slice(5)];
   return h ? { reason: h, holiday: true } : null;
 }
@@ -79,10 +79,29 @@ function deleteBookings(ids) {
   ids.forEach((id) => { const b = s.bookings.find((x) => x.id === id); if (b) touchItem(s.bookings, { id, deleted: true }); });
   saveSched(s);
 }
-function setBlock(date, reason) {
+function setBlock(date, reason, holiday = false) {
   const s = loadSched();
-  touchItem(s.blocks, { id: `blk_${date}`, date, reason, deleted: false });
+  touchItem(s.blocks, { id: `blk_${date}`, date, reason, holiday, deleted: false });
   saveSched(s);
+}
+/* 앱에 공휴일이 들어 있는 해 (코드에 넣어 둔 해 + 설정에서 넣은 해) */
+function holidayYears() {
+  const ys = new Set(Object.keys(DATED_HOLIDAYS).map((d) => d.slice(0, 4)));
+  loadSched().blocks.filter((b) => b.holiday && !b.deleted).forEach((b) => ys.add(b.date.slice(0, 4)));
+  return [...ys].sort();
+}
+/* "2029-02-12 설날" / "2029.2.12 설날" / "2029년 2월 12일 설날" 한 줄씩 → ok: [{ date, reason }], 못 읽은 줄은 bad */
+function parseHolidayLines(text) {
+  const ok = [], bad = [];
+  text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((line) => {
+    const m = /^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?\s*(.*)$/.exec(line);
+    if (!m) return bad.push(line);
+    const date = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    const d = parseDay(date);
+    if (isNaN(d) || ymd(d) !== date) return bad.push(line);
+    ok.push({ date, reason: m[4].trim() || "공휴일" });
+  });
+  return { ok, bad };
 }
 function clearBlock(date) {
   const s = loadSched();
@@ -310,7 +329,7 @@ function renderDay(date, editId = null) {
 
         ${wkend ? `<p class="s-sub">주말이에요.</p>` : `
         <div class="c-blockbox">
-          ${blk && !blk.holiday ? `<button class="s-btn" id="unblock">막기 풀기</button>`
+          ${blk && blk.stored ? `<button class="s-btn" id="unblock">${blk.holiday ? "공휴일에서 빼기" : "막기 풀기"}</button>`
             : blk ? `<span class="s-sub">공휴일은 자동으로 빨갛게 표시돼요.</span>`
             : `<input id="reason" type="text" placeholder="이유 (예: 복지관 행사, 휴관)"><button class="s-btn danger" id="block">🚫 이 날 막기</button>`}
         </div>`}

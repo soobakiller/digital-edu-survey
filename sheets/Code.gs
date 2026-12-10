@@ -167,7 +167,7 @@ function saveSchedule_(ss, data) {
   const bl = table_(ss, SHEET_BLOCKS, BLOCK_HEADERS, 2);
   (data.blocks || []).forEach((b) => {
     if (newerInSheet_(bl, b.id, 4, b.updatedAt)) return;
-    upsert_(bl, [b.id, b.date, b.reason || '', b.deleted ? '풀림' : '막음', b.updatedAt || '']);
+    upsert_(bl, [b.id, b.date, b.reason || '', b.deleted ? '풀림' : b.holiday ? '공휴일' : '막음', b.updatedAt || '']);
   });
 }
 function newerInSheet_(sh, id, col, updatedAt) {
@@ -187,7 +187,7 @@ function readSchedule_(ss) {
   if (bl && bl.getLastRow() > 1) {
     out.blocks = bl.getRange(2, 1, bl.getLastRow() - 1, BLOCK_HEADERS.length).getDisplayValues()
       .filter((r) => r[0] && r[1])
-      .map((r) => ({ id: r[0], date: r[1], reason: r[2], deleted: r[3] === '풀림', updatedAt: r[4] }));
+      .map((r) => ({ id: r[0], date: r[1], reason: r[2], deleted: r[3] === '풀림', holiday: r[3] === '공휴일', updatedAt: r[4] }));
   }
   return out;
 }
