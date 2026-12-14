@@ -42,7 +42,7 @@ try {
     foreach ($d in @($ESoopDir, $DataDir, $ShortcutDir)) {
         if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
     }
-    foreach ($f in @('Common.ps1', 'Logon.ps1', 'Cleanup.ps1', 'EndSession.ps1', 'Extend.ps1', 'Uninstall.ps1', 'run.vbs')) {
+    foreach ($f in @('Common.ps1', 'Logon.ps1', 'Cleanup.ps1', 'EndSession.ps1', 'Extend.ps1', 'Banner.ps1', 'Uninstall.ps1', 'run.vbs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $ESoopDir -Force
     }
     foreach ($f in @('설정.txt', '안내문.txt')) {

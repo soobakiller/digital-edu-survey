@@ -71,12 +71,23 @@ try {
 Write-Log ("로그인 (사용 가능: ~{0:HH:mm})" -f $iv.End)
 
 # 안내 창 (운영 끝나기 전에 닫히도록 시간 제한)
-$msg = Format-Notice $notice['로그인 안내'] @{ '운영시간' = (Get-WindowsText $s) }
+$msg = Format-Notice $notice['로그인 안내'] @{
+    '운영시간' = (Get-WindowsText $s)
+    '안쓰는분' = $s.IdleMinutes
+    '알림분전' = ((@($s.WarnMinutes | Sort-Object -Descending) | ForEach-Object { "$($_)분 전" }) -join ', ')
+}
+$extra = ''
 if ($iv.Allow -and $iv.Allow.End -gt $now) {
-    $msg += "`r`n`r`n" + (Format-Notice $notice['연장 안내'] @{ '허용끝' = ('{0:HH:mm}' -f $iv.Allow.End) })
+    $extra = Format-Notice $notice['연장 안내'] @{ '허용끝' = ('{0:HH:mm}' -f $iv.Allow.End) }
 }
 $secs = [int][Math]::Max(15, [Math]::Min(300, ($iv.End - (Get-Date)).TotalSeconds - 60))
-[void](Show-BigDialog -Message $msg -Buttons @('확인했어요') -TimeoutSec $secs)
+try {
+    [void](Show-LoginNotice -Text $msg -Extra $extra -TimeoutSec $secs)
+} catch {
+    # 꾸민 창에 문제가 생기면 기본 창으로
+    Write-Log "꾸민 안내 창 오류: $($_.Exception.Message)"
+    [void](Show-BigDialog -Message ($msg + "`r`n`r`n" + $extra) -Buttons @('확인했어요') -TimeoutSec $secs)
+}
 
 # 4) 지켜보기
 function Show-EndWarning($s, $iv) {
@@ -115,6 +126,22 @@ while ($true) {
         $msg = Format-Notice $notice['운영 시간 아님'] @{ '운영시간' = (Get-WindowsText $s) }
         [void](Show-BigDialog -Message $msg -Buttons @('확인') -TimeoutSec 15)
         Invoke-Logoff '운영 시간 끝'
+    }
+
+    # 담당자 부재 시간 (예: 점심시간): 시작되면 한 번 안내 창 + 끝날 때까지 화면 맨 위 안내 띠
+    $ab = Get-AbsentInterval $s $now
+    if ($ab) {
+        $akey = 'absent-' + $ab.Start.ToString('yyyyMMddHHmm')
+        if (-not $warned[$akey]) {
+            $warned[$akey] = $true
+            try {
+                Start-Process -FilePath "$env:WINDIR\System32\wscript.exe" -ArgumentList ('"{0}\run.vbs" Banner.ps1 -Until {1:HH:mm}' -f $ESoopDir, $ab.End)
+            } catch { Write-Log "안내 띠 실행 실패: $($_.Exception.Message)" }
+            $notice = Read-Notice
+            $msg = Format-Notice $notice['담당자 부재 안내'] @{ '부재시작' = ('{0:HH:mm}' -f $ab.Start); '부재끝' = ('{0:HH:mm}' -f $ab.End) }
+            [void](Show-BigDialog -Title '선생님이 자리를 비워요' -Message $msg -Buttons @('알겠어요') -TimeoutSec 120)
+            continue
+        }
     }
 
     # 종료 알림 (예: 10분 전, 5분 전). 같은 종료 시각에는 한 번씩만.
