@@ -13,6 +13,7 @@
  *  - 방문기록    : 앱의 '📋 방문 기록' (디지털 e숲 방문자 리스트). 보기용 — 고치는 건 앱에서
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
+ *  (관리자 PIN은 탭이 아니라 '프로젝트 설정 → 스크립트 속성'의 ADMIN_PIN 에 확인값으로 저장)
  */
 
 const TOKEN = '여기에-비밀값을-넣으세요';
@@ -50,6 +51,7 @@ function doPost(e) {
       else if (data.action === 'saveCurriculum') saveCurriculum_(ss, data);
       else if (data.action === 'saveSchedule') saveSchedule_(ss, data);
       else if (data.action === 'saveVisits') saveVisits_(ss, data);
+      else if (data.action === 'savePin') savePin_(data);
       else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
       else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
     } finally {
@@ -66,8 +68,24 @@ function doGet(e) {
   const p = e.parameter || {};
   if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss), visits: readVisits_(ss) });
+  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss), visits: readVisits_(ss), pin: readPin_() });
+  if (p.action === 'pin') return json_({ ok: true, pin: readPin_() });
   return json_({ ok: true, sheet: ss.getName() });
+}
+
+/* ---------- 관리자 PIN (모든 기기 공용) ----------
+ * 시트 탭이 아니라 스크립트 속성에 저장 (시트를 공유받은 사람에게도 안 보임)
+ * 숫자 PIN 자체가 아니라 앱이 만든 확인값(해시)만 저장. 더 최근에 바꾼 것이 이김 */
+function readPin_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (err) { return null; }
+}
+function savePin_(data) {
+  const cur = readPin_();
+  if (!data.hash || !data.updatedAt) throw new Error('PIN 정보가 없습니다');
+  if (cur && String(cur.updatedAt) > String(data.updatedAt)) return;   // 다른 기기에서 더 최근에 바꿨으면 그대로
+  PropertiesService.getScriptProperties().setProperty('ADMIN_PIN', JSON.stringify({ hash: String(data.hash), updatedAt: String(data.updatedAt) }));
 }
 
 /* ---------- 학생 ---------- */

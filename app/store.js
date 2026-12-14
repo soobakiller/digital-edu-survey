@@ -333,6 +333,8 @@ function syncNow() {
       out.pushed += await pushVisits();
       const remote = await sheetGet({ action: "pull" });
       out.pulled = mergeRemote(remote) + mergeSchedule(remote.schedule) + mergeVisits(remote.visits);
+      // 관리자 PIN (모든 기기 공용) — 실패해도 다른 기록 동기화는 그대로
+      try { out.pin = await syncPin(remote.pin); } catch {}
       // 교육 내용: 이 기기에 안 보낸 수정이 없고 시트 것이 더 최근이면 시트 것으로
       const local = loadCurriculum();
       if (remote.curriculum && local.synced && (remote.curriculum.updatedAt || "") > (local.updatedAt || "")) {

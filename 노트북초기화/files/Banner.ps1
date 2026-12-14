@@ -1,5 +1,5 @@
 ﻿# e숲 노트북 초기화 - 화면 맨 위 안내 띠 (교육용 계정 권한)
-# 담당자 부재 시간 동안 일정 간격(기본 10분)마다 잠깐(기본 20초) 노란 띠를 화면 맨 위에 띄움.
+# 점심시간(공식 운영 시간 아님) 동안 일정 간격(기본 10분)마다 잠깐(기본 20초) 노란 띠를 화면 맨 위에 띄움.
 # 띠를 누르면 바로 사라짐 (다음 간격에 다시 뜸). 다른 창을 밀어내지 않고 위에 겹쳐서 보여 줌.
 # -Until 13:30          : 이 시각이 되면 끝
 # -CloseAfterSec 30     : (확인용) 몇 초 뒤 끝
@@ -24,9 +24,9 @@ if ($IntervalSec -le 0) { $IntervalSec = $s.BannerIntervalMinutes * 60 }
 if ($ShowSec -le 0) { $ShowSec = $s.BannerShowSeconds }
 $notice = Read-Notice
 $ab = Get-AbsentInterval $s $now
-$map = @{ '부재시작' = ('{0:HH:mm}' -f $now); '부재끝' = ('{0:HH:mm}' -f $end) }
-if ($ab) { $map['부재시작'] = ('{0:HH:mm}' -f $ab.Start); $map['부재끝'] = ('{0:HH:mm}' -f $ab.End) }
-$text = (Format-Notice $notice['담당자 부재 띠'] $map) -replace "\r?\n", '  '
+$map = @{ '점심시작' = ('{0:HH:mm}' -f $now); '점심끝' = ('{0:HH:mm}' -f $end) }
+if ($ab) { $map['점심시작'] = ('{0:HH:mm}' -f $ab.Start); $map['점심끝'] = ('{0:HH:mm}' -f $ab.End) }
+$text = (Format-Notice $notice['점심시간 띠'] $map) -replace "\r?\n", '  '
 
 if (-not ('ESoop.Banner2' -as [type])) {
     Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'

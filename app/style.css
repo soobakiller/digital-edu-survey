@@ -630,3 +630,10 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 /* ---------- ⚙️ 공휴일 넣기 ---------- */
 .s-settings textarea#hol { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid #c3cad5; border-radius: 10px; }
 .s-warn-box { background: #fff6e8; border: 1px solid #f3c98b; border-radius: 10px; padding: 10px 14px; font-size: 15px; }
+
+/* ---------- ⚙️ 관리자 PIN 바꾸기 ---------- */
+.s-pinrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-pinrow input { flex: 1 1 150px; min-width: 0; }
+.s-pin #rs-token { font-size: 16px; letter-spacing: normal; }
+.s-pin p { line-height: 1.5; }
+.s-pin input::placeholder { letter-spacing: normal; font-size: 16px; }

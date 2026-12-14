@@ -59,7 +59,7 @@ function Read-Settings {
                     Where-Object { $_ -match '^\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}$' })
                 if ($w.Count -gt 0) { $s.Windows = $w }
             }
-            '담당자부재시간' {
+            { $_ -in @('점심안내시간', '담당자부재시간') } {
                 # 비워 두면 안내 안 함
                 $s.AbsentTimes = @($v -split '[,，]' | ForEach-Object { $_.Trim() } |
                     Where-Object { $_ -match '^\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}$' })
@@ -92,7 +92,7 @@ function Get-DayWindows($s, [datetime]$now) {
     return @(Get-DayRanges $s.Windows $now)
 }
 
-# 지금이 담당자 부재 시간이면 그 구간 (Start, End), 아니면 $null
+# 지금이 점심시간 안내 시간(공식 운영 시간 아님)이면 그 구간 (Start, End), 아니면 $null
 function Get-AbsentInterval($s, [datetime]$now) {
     return (@(Get-DayRanges $s.AbsentTimes $now) | Where-Object { $_.Start -le $now -and $now -lt $_.End } | Select-Object -First 1)
 }
@@ -182,13 +182,13 @@ $DefaultNotice = @{
 제목: 쓰시기 전에 꼭 읽어 주세요
 ! 사용이 끝나면 모든 파일과 로그인 기록이 자동으로 지워져요
 !! 필요한 파일은 USB나 메일로 꼭 옮겨 두세요
-1. 운영 시간에만 쓸 수 있어요
-- 운영 시간: {운영시간}
-- 운영 시간 뒤에는 선생님 승인이 있어야 해요
-- 점심시간(12:30~13:30)에는 선생님이 자리를 비워요
-- 점심시간에 생긴 문제는 도와드리기 어려운 점 양해 부탁드려요
+1. 이용 시간을 확인해 주세요
+- 공식 운영 시간: 09:30~12:30, 13:30~17:30
+- 점심시간(12:30~13:30)에도 쓸 수 있지만, 공식 운영 시간은 아니에요
+- 공식 운영 시간이 아닐 때 생긴 문제는 도와드리기 어려운 점 양해 부탁드려요
+- 17:30 이후에는 선생님 승인이 있어야 해요
 2. 이럴 때 자동으로 꺼져요
-- 운영 시간이 끝날 때 ({알림분전}에 알려 드려요)
+- 17:30 운영이 끝날 때 ({알림분전}에 알려 드려요)
 - {안쓰는분}분 동안 사용하지 않을 때
 -! 저장하지 않은 작업은 사라져요
 3. 다 쓰면 바탕화면 [사용 끝내기]를 누르세요
@@ -229,15 +229,18 @@ $DefaultNotice = @{
 계속 쓰시려면 [계속 쓸게요]를 눌러 주세요.
 누르지 않으면 잠시 후 자동으로 종료되고, 파일이 모두 지워져요.
 "@
-    '담당자 부재 안내' = @"
-지금부터 {부재끝}까지는 점심시간이라 선생님이 자리를 비워요.
-
-노트북은 계속 쓰셔도 되지만,
-이 시간에 생긴 문제는 도와드리기 어려운 점 양해 부탁드려요.
-
-필요한 파일은 미리 USB나 메일로 옮겨 두시면 좋아요.
+    '점심시간 안내' = @"
+머리말: 디지털 e숲 공용 노트북
+제목: 지금은 점심시간이에요
+!{점심시작} ~ {점심끝}은 공식 운영 시간이 아니에요
+!!노트북은 그대로 계속 쓰셔도 돼요
+1. 이 시간에 생긴 문제는 도와드리기 어려워요
+- 너그럽게 양해 부탁드려요
+2. 중요한 파일은 미리 옮겨 두세요
+- USB나 메일로 옮겨 두면 안심이에요
+꼬리말: {점심끝}부터 다시 공식 운영 시간이에요
 "@
-    '담당자 부재 띠' = '점심시간({부재시작}~{부재끝})에는 선생님이 자리를 비워요  ·  이때 생긴 문제는 도와드리기 어려워요'
+    '점심시간 띠' = '점심시간({점심시작}~{점심끝})은 공식 운영 시간이 아니에요  ·  이 시간에 생긴 문제는 도와드리기 어려워요'
     '정리 중' = @"
 이전 사용 기록을 정리하고 있어요.
 잠시 후 다시 로그인해 주세요.
@@ -350,6 +353,8 @@ function Show-LoginNotice {
         [string]$Extra = '',
         [int]$TimeoutSec = 0,
         [string]$Button = '확인했어요',
+        [string]$WindowTitle = 'e숲 노트북',
+        [ValidateSet('red', 'yellow')][string]$Tone = 'red',   # 강조 상자 색: 빨강(경고) / 노랑(안내)
         [string]$SnapshotPath = ''
     )
     $d = ConvertFrom-LoginNotice $Text
@@ -359,6 +364,12 @@ function Show-LoginNotice {
     $redLine   = [System.Drawing.Color]::FromArgb(220, 38, 38)
     $redBg     = [System.Drawing.Color]::FromArgb(254, 242, 242)
     $ink       = [System.Drawing.Color]::FromArgb(17, 17, 17)
+    $alertText = $red
+    if ($Tone -eq 'yellow') {
+        $redLine   = [System.Drawing.Color]::FromArgb(202, 138, 4)
+        $redBg     = [System.Drawing.Color]::FromArgb(254, 249, 195)
+        $alertText = [System.Drawing.Color]::FromArgb(113, 63, 18)
+    }
     $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $dpi = $g.DpiX / 96.0; $g.Dispose()
     $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $state = @{ Result = 'closed'; Left = $TimeoutSec }
@@ -379,7 +390,7 @@ function Show-LoginNotice {
         }
 
         $form = New-Object System.Windows.Forms.Form
-        $form.Text = 'e숲 노트북'
+        $form.Text = $WindowTitle
         $form.TopMost = $true; $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'
         $form.ControlBox = $false; $form.AutoSize = $true; $form.AutoSizeMode = 'GrowAndShrink'
         $form.BackColor = [System.Drawing.Color]::White
@@ -413,7 +424,7 @@ function Show-LoginNotice {
             $inner.Margin = New-Object System.Windows.Forms.Padding(0)
             $inner.Location = New-Object System.Drawing.Point($border, $border)
             $iw = $W - 2 * $border - 2 * $pad
-            foreach ($a in $d.Alerts) { $inner.Controls.Add((& $newLabel $a (& $font 20 $true) $red $iw $true)) }
+            foreach ($a in $d.Alerts) { $inner.Controls.Add((& $newLabel $a (& $font 20 $true) $alertText $iw $true)) }
             foreach ($a in $d.AlertSmall) {
                 $l = & $newLabel $a (& $font 15 $true) $ink $iw $true
                 $l.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 6), 0, 0)

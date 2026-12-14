@@ -128,7 +128,7 @@ while ($true) {
         Invoke-Logoff '운영 시간 끝'
     }
 
-    # 담당자 부재 시간 (예: 점심시간): 시작되면 한 번 안내 창 + 끝날 때까지 화면 맨 위 안내 띠
+    # 점심시간 (공식 운영 시간 아님): 시작되면 한 번 안내 창 + 끝날 때까지 화면 맨 위 안내 띠
     $ab = Get-AbsentInterval $s $now
     if ($ab) {
         $akey = 'absent-' + $ab.Start.ToString('yyyyMMddHHmm')
@@ -138,8 +138,19 @@ while ($true) {
                 Start-Process -FilePath "$env:WINDIR\System32\wscript.exe" -ArgumentList ('"{0}\run.vbs" Banner.ps1 -Until {1:HH:mm}' -f $ESoopDir, $ab.End)
             } catch { Write-Log "안내 띠 실행 실패: $($_.Exception.Message)" }
             $notice = Read-Notice
-            $msg = Format-Notice $notice['담당자 부재 안내'] @{ '부재시작' = ('{0:HH:mm}' -f $ab.Start); '부재끝' = ('{0:HH:mm}' -f $ab.End) }
-            [void](Show-BigDialog -Title '선생님이 자리를 비워요' -Message $msg -Buttons @('알겠어요') -TimeoutSec 120)
+            $msg = Format-Notice $notice['점심시간 안내'] @{ '점심시작' = ('{0:HH:mm}' -f $ab.Start); '점심끝' = ('{0:HH:mm}' -f $ab.End) }
+            # "제목:" 줄이 있으면 꾸민 창, 선생님이 평범한 글로 바꿨으면 기본 창
+            $shown = $false
+            if ($msg -match '(?m)^\s*제목\s*:') {
+                try {
+                    [void](Show-LoginNotice -Text $msg -Button '알겠어요' -TimeoutSec 120 -WindowTitle '점심시간 안내' -Tone yellow)
+                    $shown = $true
+                } catch { Write-Log "꾸민 점심시간 안내 실패: $($_.Exception.Message)" }
+            }
+            if (-not $shown) {
+                $plain = ($msg -split "`r?`n" | ForEach-Object { $_ -replace '^\s*(머리말|제목|꼬리말)\s*:\s*', '' -replace '^\s*(!!|!|-!|-)\s*', '' }) -join "`r`n"
+                [void](Show-BigDialog -Title '점심시간 안내' -Message $plain -Buttons @('알겠어요') -TimeoutSec 120)
+            }
             continue
         }
     }

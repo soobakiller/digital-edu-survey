@@ -14,18 +14,18 @@
   }
   .page {
     width: 210mm; height: 297mm; padding: 14mm 14mm 12mm;
-    display: flex; flex-direction: column; gap: 6mm;
+    display: flex; flex-direction: column; gap: 4.5mm;
     margin: 0 auto; overflow: hidden;
   }
   header { text-align: center; border-bottom: 2.5mm solid #1d4ed8; padding-bottom: 5mm; }
   header .small { font-size: 15pt; color: #1d4ed8; font-weight: 700; letter-spacing: 1px; }
-  header h1 { font-size: 34pt; line-height: 1.25; font-weight: 800; margin-top: 1mm; }
+  header h1 { font-size: 32pt; line-height: 1.25; font-weight: 800; margin-top: 1mm; }
 
   .alert {
     background: #fef2f2; border: 1.2mm solid #dc2626; border-radius: 5mm;
-    padding: 5mm 7mm; text-align: center;
+    padding: 4mm 7mm; text-align: center;
   }
-  .alert .big { font-size: 25pt; font-weight: 800; color: #b91c1c; line-height: 1.35; }
+  .alert .big { font-size: 23pt; font-weight: 800; color: #b91c1c; line-height: 1.35; }
   .alert .sub { font-size: 17pt; font-weight: 700; margin-top: 2mm; line-height: 1.4; }
 
   .item { display: flex; gap: 5mm; align-items: flex-start; }
@@ -34,8 +34,8 @@
     background: #1d4ed8; color: #fff; font-size: 22pt; font-weight: 800;
     display: flex; align-items: center; justify-content: center;
   }
-  .item h2 { font-size: 21pt; font-weight: 800; line-height: 1.3; }
-  .item p { font-size: 17pt; line-height: 1.5; margin-top: 1mm; }
+  .item h2 { font-size: 20pt; font-weight: 800; line-height: 1.3; }
+  .item p { font-size: 16pt; line-height: 1.45; margin-top: 1mm; }
   .key {
     display: inline-block; background: #1d4ed8; color: #fff; border-radius: 2mm;
     padding: 0 3mm; font-weight: 800;
@@ -43,8 +43,8 @@
   b { font-weight: 800; }
   .red { color: #b91c1c; }
 
-  table.time { width: 100%; border-collapse: collapse; margin-top: 2mm; font-size: 17pt; }
-  table.time td { border: 0.6mm solid #94a3b8; padding: 2mm 4mm; }
+  table.time { width: 100%; border-collapse: collapse; margin-top: 2mm; font-size: 16pt; line-height: 1.35; }
+  table.time td { border: 0.6mm solid #94a3b8; padding: 1.5mm 4mm; }
   table.time td:first-child { width: 40%; font-weight: 800; background: #eff6ff; }
   table.time tr.no td { background: #f1f5f9; color: #334155; }
   table.time tr.no td:first-child { background: #e2e8f0; }
@@ -81,12 +81,13 @@
   <div class="item">
     <div class="num">2</div>
     <div style="flex:1">
-      <h2>운영 시간에만 쓸 수 있어요</h2>
+      <h2>이용 시간을 확인해 주세요</h2>
       <table class="time">
-        <tr><td>운영 시간</td><td>09:30 ~ 17:30</td></tr>
+        <tr><td>공식 운영 시간</td><td>09:30 ~ 12:30<br>13:30 ~ 17:30</td></tr>
+        <tr class="no"><td>점심시간<br>12:30 ~ 13:30</td><td>쓸 수 있지만<br>공식 운영 시간은 아니에요</td></tr>
         <tr class="no"><td>17:30 이후</td><td>선생님 승인이 있어야 해요</td></tr>
       </table>
-      <p class="note">점심시간(12:30~13:30)에는 선생님이 자리를 비워요.<br>이때 생긴 문제는 도와드리기 어려운 점 양해 부탁드려요.</p>
+      <p class="note">공식 운영 시간이 아닐 때 생긴 문제는<br>도와드리기 어려운 점 양해 부탁드려요.</p>
     </div>
   </div>
 
@@ -94,7 +95,7 @@
     <div class="num">3</div>
     <div>
       <h2>이럴 때 자동으로 꺼져요</h2>
-      <p>● 운영 시간이 끝날 때 <b>(10분 전, 5분 전에 알려 드려요)</b><br>
+      <p>● 17:30 운영이 끝날 때 <b>(10분 전, 5분 전에 알려 드려요)</b><br>
          ● <b>30분</b> 동안 사용하지 않을 때<br>
          <b class="red">저장하지 않은 작업은 사라져요.</b></p>
     </div>
