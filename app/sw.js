@@ -5,7 +5,7 @@
  */
 const CACHE = "survey-app-v17";
 const FILES = [
-  "./", "./index.html", "./style.css", "./data.js", "./curriculum.js", "./planner.js", "./store.js", "./sample.js", "./schedule.js", "./visits.js", "./stats.js", "./app.js", "./staff.js",
+  "./", "./index.html", "./style.css", "./config.js", "./data.js", "./curriculum.js", "./planner.js", "./store.js", "./sample.js", "./schedule.js", "./visits.js", "./stats.js", "./login.js", "./app.js", "./staff.js",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png",
 ];
 

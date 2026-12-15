@@ -224,30 +224,42 @@ function sheetMeta() {
 
 /* =========================================================
  * 구글 시트 연동 (공용 저장소)
+ * 주소는 config.js, 출입증(로그인하면 받음)은 login.js 참고
  * ========================================================= */
+const SESSION_KEY = "digital_edu_session_v1";   // { key, exp } — 보통 sessionStorage, '로그인 유지'면 localStorage
+const REV_KEY = "digital_edu_rev";              // 마지막으로 받아 온 시트 상태 표시
 function loadSheetSettings() {
-  try { return JSON.parse(localStorage.getItem(SHEET_SETTINGS_KEY)) || { url: "", token: "" }; } catch { return { url: "", token: "" }; }
+  try { return { url: "", ...JSON.parse(localStorage.getItem(SHEET_SETTINGS_KEY)) }; } catch { return { url: "" }; }
 }
-function sheetEnabled() { const s = loadSheetSettings(); return !!(s.url && s.token); }
+function sheetUrl() { return SHEET_URL || loadSheetSettings().url; }
+function loadSession() {
+  for (const st of [sessionStorage, localStorage]) {
+    try { const s = JSON.parse(st.getItem(SESSION_KEY)); if (s && s.key) return s; } catch {}
+  }
+  return null;
+}
+function clearSession() { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); }
+function saveSession(s, keep) { clearSession(); (keep ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(s)); }
+function sheetEnabled() { return !!(sheetUrl() && loadSession()); }
 
-async function sheetPost(body) {
-  const s = loadSheetSettings();
-  // Content-Type을 text/plain으로 보내야 브라우저가 사전 확인 요청(CORS preflight)을 하지 않음
-  const res = await fetch(s.url, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ token: s.token, ...body }),
-  });
-  const out = await res.json();
-  if (!out.ok) throw new Error(out.error || "시트 저장 실패");
+async function sheetCall(url, body) {
+  let out;
+  try {
+    // Content-Type을 text/plain으로 보내야 브라우저가 사전 확인 요청(CORS preflight)을 하지 않음
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) });
+    out = await res.json();
+  } catch {
+    throw new Error("시트가 답하지 않아요. 인터넷을 확인하고 잠시 뒤에 다시 해 주세요");
+  }
+  if (!out.ok) throw Object.assign(new Error(out.error || "시트 저장 실패"), { code: out.code, server: true });
   return out;
 }
-async function sheetGet(params) {
-  const s = loadSheetSettings();
-  const q = new URLSearchParams({ token: s.token, ...params });
-  const res = await fetch(`${s.url}?${q}`);
-  const out = await res.json();
-  if (!out.ok) throw new Error(out.error || "시트 읽기 실패");
+async function sheetPost(body) {
+  const s = loadSession();
+  if (!s) throw new Error("로그인이 필요해요");
+  const out = await sheetCall(sheetUrl(), { ...body, pass: s.key });
+  // 기다리는 사이에 로그아웃했으면 여기서 멈춤 (지운 기록이 다시 저장되지 않게)
+  if ((loadSession() || {}).key !== s.key) throw new Error("로그아웃해서 멈췄어요");
   return out;
 }
 
@@ -285,12 +297,15 @@ function mergeRemote(remote) {
   for (const r of remote.students || []) {
     const i = db.students.findIndex((x) => x.id === r.id);
     if (i < 0) { db.students.push({ ...r, synced: true }); added++; }
-    else if (db.students[i].synced && (r.updatedAt || "") > (db.students[i].updatedAt || "")) db.students[i] = { ...r, synced: true };
+    else if (db.students[i].synced && (r.updatedAt || "") > (db.students[i].updatedAt || "")) { db.students[i] = { ...r, synced: true }; added++; }
   }
   for (const r of remote.sessions || []) {
     const i = db.sessions.findIndex((x) => x.id === r.id);
     if (i < 0) { db.sessions.push({ ...r, synced: true }); added++; }
-    else if (db.sessions[i].synced) db.sessions[i] = { ...r, synced: true };   // 시트에서 고친 메모 반영
+    else if (db.sessions[i].synced) {   // 시트에서 고친 메모 반영
+      if ((db.sessions[i].memo || "") !== (r.memo || "")) added++;
+      db.sessions[i] = { ...r, synced: true };
+    }
   }
   saveDb(db);
   return added;
@@ -303,23 +318,42 @@ function pendingCount() {
 }
 
 let syncing = null;
-/* 보낼 것 보내고(학생 → 수업 순) 시트 내용 받아오기. 결과: { pushed, pulled, error } */
-function syncNow() {
+const isSyncing = () => !!syncing;
+
+/* 보내는 중 표시: 많을 때(20건 이상)만 화면 아래에 "400 / 1675" */
+let syncTotal = 0;
+function showSyncProgress() {
+  let el = document.getElementById("sync-bar");
+  const left = syncTotal ? pendingCount() : 0;
+  if (!left) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "sync-bar"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+  const done = Math.max(0, syncTotal - left);
+  el.innerHTML = `<b>시트로 보내는 중 ${done} / ${syncTotal}건</b><span>이 화면을 닫지 마세요</span><i style="width:${Math.round(done / syncTotal * 100)}%"></i>`;
+}
+
+/* 보낼 것 보내고(학생 → 수업 순) 시트 내용 받아오기. 결과: { pushed, pulled, error, auth }
+ * light: 시트에 바뀐 것이 없으면 내용은 받지 않음 (주기적으로 확인할 때) */
+function syncNow({ light = false } = {}) {
   if (syncing) return syncing;
   syncing = (async () => {
     const out = { pushed: 0, pulled: 0, error: "" };
     if (!sheetEnabled()) return out;
     if (!navigator.onLine) { out.error = "인터넷에 연결되어 있지 않아요"; return out; }
     try {
+      const n = pendingCount();
+      syncTotal = n >= 20 ? n : 0;
+      showSyncProgress();
       const db = loadDb();
       // 테스트 어르신(test: true)은 이 기기에만 두고 시트로 보내지 않음
       for (const s of db.students.filter((x) => !x.synced && !x.test)) {
         await sheetPost(studentPayload(s));
-        setSynced("students", s.id); out.pushed++;
+        setSynced("students", s); out.pushed++;
+        if (syncTotal) showSyncProgress();
       }
       for (const c of db.sessions.filter((x) => !x.synced && !x.test)) {
         await sheetPost(sessionPayload(c));
-        setSynced("sessions", c.id); out.pushed++;
+        setSynced("sessions", c); out.pushed++;
+        if (syncTotal) showSyncProgress();
       }
       const cur = loadCurriculum();
       if (!cur.synced) {
@@ -331,28 +365,31 @@ function syncNow() {
       }
       out.pushed += await pushSchedule();
       out.pushed += await pushVisits();
-      const remote = await sheetGet({ action: "pull" });
-      out.pulled = mergeRemote(remote) + mergeSchedule(remote.schedule) + mergeVisits(remote.visits);
-      // 관리자 PIN (모든 기기 공용) — 실패해도 다른 기록 동기화는 그대로
-      try { out.pin = await syncPin(remote.pin); } catch {}
-      // 교육 내용: 이 기기에 안 보낸 수정이 없고 시트 것이 더 최근이면 시트 것으로
-      const local = loadCurriculum();
-      if (remote.curriculum && local.synced && (remote.curriculum.updatedAt || "") > (local.updatedAt || "")) {
-        saveCurriculum({ ...remote.curriculum, synced: true });
-        applyCurriculum();
-        out.pulled++;
+      const remote = await sheetPost({ action: "pull", rev: light ? localStorage.getItem(REV_KEY) || "" : "" });
+      if (!remote.same) {
+        out.pulled = mergeRemote(remote) + mergeSchedule(remote.schedule) + mergeVisits(remote.visits);
+        // 교육 내용: 이 기기에 안 보낸 수정이 없고 시트 것이 더 최근이면 시트 것으로
+        const local = loadCurriculum();
+        if (remote.curriculum && local.synced && (remote.curriculum.updatedAt || "") > (local.updatedAt || "")) {
+          saveCurriculum({ ...remote.curriculum, synced: true });
+          applyCurriculum();
+          out.pulled++;
+        }
+        localStorage.setItem(REV_KEY, remote.rev || "");
       }
       localStorage.setItem("digital_edu_last_sync", nowIso());
     } catch (e) {
       out.error = String(e.message || e);
+      if (e.code === "login") { out.auth = true; sessionEnded(); }
     }
     return out;
-  })().finally(() => { syncing = null; });
+  })().finally(() => { syncing = null; syncTotal = 0; showSyncProgress(); });
   return syncing;
 }
-function setSynced(kind, id) {
+/* 보내는 사이에 또 고친 것은 표시하지 않고 다음에 다시 보냄 */
+function setSynced(kind, sent) {
   const db = loadDb();
-  const x = db[kind].find((y) => y.id === id);
-  if (x) { x.synced = true; saveDb(db); }
+  const x = db[kind].find((y) => y.id === sent.id);
+  if (x && (x.updatedAt || "") === (sent.updatedAt || "")) { x.synced = true; saveDb(db); }
 }
 function lastSyncTime() { return localStorage.getItem("digital_edu_last_sync") || ""; }

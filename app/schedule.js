@@ -142,7 +142,7 @@ function schedPendingCount() {
   return [...s.bookings, ...s.blocks].filter((x) => !x.synced && !x.test).length;
 }
 /* 한 번에 너무 많이 보내면 Apps Script가 시간 초과되므로 나눠 보냄. 중간에 끊겨도 보낸 것까지는 표시돼서 다음에 이어짐 */
-const SYNC_CHUNK = 40;
+const SYNC_CHUNK = 200;
 async function pushSchedule() {
   const s = loadSched();
   const todo = [...s.bookings.map((x) => ["b", x]), ...s.blocks.map((x) => ["k", x])].filter(([, x]) => !x.synced && !x.test);
@@ -165,6 +165,7 @@ async function pushScheduleChunk(bookings, blocks) {
   const sent = new Map([...bookings, ...blocks].map((x) => [x.id, x.updatedAt]));
   [...now.bookings, ...now.blocks].forEach((x) => { if (sent.get(x.id) === x.updatedAt) x.synced = true; });
   saveSched(now);
+  showSyncProgress();
   return bookings.length + blocks.length;
 }
 /* 시트 것과 합치기: 이 기기에 안 보낸 변경이 있으면 기기 것 유지, 아니면 더 최근 것 */

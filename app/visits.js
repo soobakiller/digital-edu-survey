@@ -135,6 +135,7 @@ async function pushVisitsChunk(send) {
   const now = loadVisits();
   now.forEach((v) => { if (sent.get(v.id) === v.updatedAt) v.synced = true; });
   saveVisits(now);
+  showSyncProgress();
   return send.length;
 }
 function mergeVisits(remote) {

@@ -631,9 +631,20 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-settings textarea#hol { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid #c3cad5; border-radius: 10px; }
 .s-warn-box { background: #fff6e8; border: 1px solid #f3c98b; border-radius: 10px; padding: 10px 14px; font-size: 15px; }
 
-/* ---------- ⚙️ 관리자 PIN 바꾸기 ---------- */
-.s-pinrow { display: flex; flex-wrap: wrap; gap: 8px; }
-.s-pinrow input { flex: 1 1 150px; min-width: 0; }
-.s-pin #rs-token { font-size: 16px; letter-spacing: normal; }
 .s-pin p { line-height: 1.5; }
 .s-pin input::placeholder { letter-spacing: normal; font-size: 16px; }
+
+/* ---------- 로그인 · 보내는 중 표시 ---------- */
+.s-pin form { display: flex; flex-direction: column; gap: 10px; }
+.s-pin .s-sub { margin: -6px 0 0; text-align: left; }
+.s-pw { display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 15px; font-weight: 700; }
+.s-pw input { width: 100%; min-width: 0; box-sizing: border-box; font-weight: 400; }
+.s-pin .s-pw input { text-align: left; font-size: 18px; letter-spacing: normal; }
+.s-check { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 16px; text-align: left; cursor: pointer; }
+.s-check input { width: 22px !important; height: 22px; flex: none; margin: 0; }
+#pwc { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+#sync-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; width: min(420px, calc(100vw - 28px)); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 12px 16px 16px; background: #1b2a41; color: #fff; border-radius: 12px; font-size: 15px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+#sync-bar span { opacity: .85; }
+#sync-bar i { position: absolute; left: 0; bottom: 0; height: 5px; background: #6db3ff; transition: width .3s; }
+@media print { #sync-bar { display: none; } }

@@ -1,58 +1,11 @@
 /* =========================================================
- * 선생님 화면 (PIN 잠금) — 앱을 열면 바로 여기
+ * 선생님 화면 — 로그인(login.js)하면 바로 여기
  * 원칙: 누가 봐도 바로 쓸 수 있게 — 찾기 → 체크 → 저장
  *  - 위 메뉴: 어르신 / 설문 / 예약표 / 교육 내용 / 설정
  *  - 홈: 이름 검색 + 목록
  *  - 어르신: 다음 수업 / 진행표(체크) / 방문 기록
  *  - 오늘 수업: 주차 고르기 → 배운 내용 체크 → 메모 → 저장
  * ========================================================= */
-
-const PIN_KEY = "digital_edu_staff_pin";
-let staffUnlocked = false;
-
-/* PIN은 화면 잠금용. 기기에 확인값(해시)으로 저장하고,
- * 구글 시트가 연결돼 있으면 시트(스크립트 속성)와 맞춰서 모든 기기가 같은 PIN을 씀 — 더 최근에 바꾼 것이 이김 */
-const pinHash = (p) => { let h = 5381; for (const c of "edu:" + p) h = ((h << 5) + h + c.charCodeAt(0)) | 0; return String(h >>> 0); };
-const PIN_META_KEY = "digital_edu_staff_pin_meta";      // { updatedAt, synced }
-const PIN_OLD_SCRIPT_KEY = "digital_edu_pin_old_script"; // 시트의 Code.gs가 공용 PIN을 모르는 예전 버전이면 "1"
-const pinMeta = () => { try { return JSON.parse(localStorage.getItem(PIN_META_KEY)) || null; } catch { return null; } };
-function setPin(hash, updatedAt, synced) {
-  localStorage.setItem(PIN_KEY, hash);
-  localStorage.setItem(PIN_META_KEY, JSON.stringify({ updatedAt, synced }));
-}
-async function sendPin(hash, updatedAt) {
-  try {
-    await sheetPost({ action: "savePin", hash, updatedAt });
-  } catch (e) {
-    if (/알 수 없는 요청/.test(e.message)) { localStorage.setItem(PIN_OLD_SCRIPT_KEY, "1"); return false; }
-    throw e;
-  }
-  const m = pinMeta();
-  if (m && m.updatedAt === updatedAt) setPin(hash, updatedAt, true);
-  return true;
-}
-/* 시트의 공용 PIN과 맞추기. remote: 시트 값 (null = 아직 없음, undefined = 예전 Code.gs)
- * 결과: "adopted"(시트 PIN으로 바뀜) | "sent"(이 기기 PIN을 시트로 보냄) | "old" | "" */
-async function syncPin(remote) {
-  if (remote === undefined) { localStorage.setItem(PIN_OLD_SCRIPT_KEY, "1"); return "old"; }
-  localStorage.removeItem(PIN_OLD_SCRIPT_KEY);
-  const local = localStorage.getItem(PIN_KEY), meta = pinMeta();
-  if (remote && remote.hash && (!meta || String(remote.updatedAt) > String(meta.updatedAt || ""))) {
-    setPin(String(remote.hash), String(remote.updatedAt), true);
-    return local === String(remote.hash) ? "" : "adopted";
-  }
-  if (local && (!remote || !meta || !meta.synced)) {
-    const at = (meta && meta.updatedAt) || nowIso();
-    if (!meta) setPin(local, at, false);
-    return (await sendPin(local, at)) ? "sent" : "old";
-  }
-  return "";
-}
-/* 잠금 화면에서: 다른 기기에서 PIN을 바꿨으면 미리 받아 둠 */
-async function refreshPin() {
-  if (!sheetEnabled() || !navigator.onLine) return "";
-  try { return await syncPin((await sheetGet({ action: "pin" })).pin); } catch { return ""; }
-}
 
 function toast(msg) {
   let t = document.getElementById("toast");
@@ -99,7 +52,7 @@ function staffNav(active) {
   if (top === "edu") eduSub = active;
   const dot = (k) => (k === "home" && active !== "survey" && surveyInProgress() ? ` <i class="s-dot" title="작성 중인 설문"></i>` : "");
   return `<nav class="s-nav">${NAV.map(([k, label, , short]) => `<button class="${k === top ? "on" : ""}" data-nav="${k}" title="${label}"><span class="nl">${label}</span><span class="ns">${short}</span>${dot(k)}</button>`).join("")}
-    <button class="s-lock" data-nav="lock" title="잠그기">🔒</button></nav>
+    <button class="s-lock" data-nav="lock" title="로그아웃" aria-label="로그아웃">🔒</button></nav>
     ${top === "edu" ? `<nav class="s-subnav">${EDU_SUBS.map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-sub="${k}">${label}</button>`).join("")}</nav>` : ""}`;
 }
 function bindNav() {
@@ -110,95 +63,11 @@ function bindNav() {
   document.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => EDU_SUBS.find(([k]) => k === b.dataset.sub)[2]()));
 }
 
-/* =========================================================
- * PIN
- * ========================================================= */
-function openStaff() {
-  stopSpeak();
-  if (staffUnlocked) return renderStaffHome();
-  const hasPin = !!localStorage.getItem(PIN_KEY);
-  $app.innerHTML = `
-    <section class="staff s-pin">
-      <h1>🌳 디지털 e숲</h1>
-      <p class="s-pin-sub">관리자 페이지</p>
-      <p>${hasPin ? "PIN 번호" : "이 기기에서 쓸 PIN 번호를 정하세요 (숫자 4~6자리)"}</p>
-      <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN">
-      ${hasPin ? "" : `<input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="한 번 더">`}
-      <p class="s-msg" id="pin-msg"></p>
-      <button class="s-btn primary" id="ok">들어가기</button>
-      ${hasPin ? `<button class="s-link" id="forgot">PIN을 잊었어요</button>` : ""}
-    </section>`;
-  const $forgot = document.getElementById("forgot");
-  if ($forgot) $forgot.onclick = renderPinReset;
-  const $pin = document.getElementById("pin");
-  $pin.focus();
-  const msg = (t) => (document.getElementById("pin-msg").textContent = t);
-  if (hasPin) refreshPin();   // 다른 기기에서 바꾼 PIN을 미리 받아 둠 (안 되면 그냥 이 기기 PIN으로)
-  const submit = async () => {
-    const p = $pin.value.trim();
-    if (!/^\d{4,6}$/.test(p)) return msg("숫자 4~6자리");
-    if (hasPin) {
-      if (pinHash(p) !== localStorage.getItem(PIN_KEY) && sheetEnabled()) {
-        msg("확인하는 중…");
-        await refreshPin();          // 방금 다른 기기에서 바꿨을 수도 있음
-      }
-      if (pinHash(p) !== localStorage.getItem(PIN_KEY)) { $pin.value = ""; return msg("PIN이 달라요"); }
-    } else {
-      if (p !== document.getElementById("pin2").value.trim()) return msg("두 번 입력한 PIN이 달라요");
-      localStorage.setItem(PIN_KEY, pinHash(p));
-    }
-    staffUnlocked = true;
-    renderStaffHome();
-    if (sheetEnabled()) syncNow().then(afterSync);
-  };
-  document.getElementById("ok").onclick = submit;
-  $pin.onkeydown = (e) => { if (e.key === "Enter") submit(); };
-  const $p2 = document.getElementById("pin2");
-  if ($p2) $p2.onkeydown = (e) => { if (e.key === "Enter") submit(); };
-}
-
-/* PIN을 잊었을 때: 구글 시트 비밀값(TOKEN)을 아는 사람이 새 PIN을 정함 → 모든 기기에 적용 */
-function renderPinReset() {
-  const on = sheetEnabled();
-  $app.innerHTML = `
-    <section class="staff s-pin">
-      <h1>🔑 PIN 새로 정하기</h1>
-      ${on ? `<p>구글 시트 연결에 쓰는 <b>비밀값</b>(Apps Script의 TOKEN)을 넣으면 새 PIN을 정할 수 있어요. 새 PIN은 시트에 연결된 모든 기기에 적용돼요.</p>
-      <input id="rs-token" type="password" autocomplete="off" placeholder="시트 비밀값">
-      <input id="rs-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="새 PIN (숫자 4~6자리)">
-      <input id="rs-pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="새 PIN 한 번 더">
-      <p class="s-msg" id="rs-msg"></p>
-      <button class="s-btn primary" id="rs-ok">새 PIN으로 바꾸기</button>`
-      : `<p>이 기기는 구글 시트에 연결돼 있지 않아서 여기서 PIN을 되살릴 수 없어요. 앱을 고치는 담당자에게 알려 주세요 (유지보수_안내.md의 "PIN만 초기화").</p>`}
-      <button class="s-link" id="rs-back">← 돌아가기</button>
-    </section>`;
-  document.getElementById("rs-back").onclick = openStaff;
-  if (!on) return;
-  const msg = (t) => (document.getElementById("rs-msg").textContent = t);
-  const val = (id) => document.getElementById(id).value.trim();
-  document.getElementById("rs-ok").onclick = async () => {
-    if (val("rs-token") !== loadSheetSettings().token) return msg("⚠ 비밀값이 맞지 않아요");
-    const p = val("rs-pin");
-    if (!/^\d{4,6}$/.test(p)) return msg("⚠ 새 PIN은 숫자 4~6자리");
-    if (p !== val("rs-pin2")) return msg("⚠ 새 PIN 두 번이 서로 달라요");
-    const at = nowIso();
-    setPin(pinHash(p), at, false);
-    msg("바꾸는 중…");
-    let note = "";
-    try { if (!(await sendPin(pinHash(p), at))) note = " (시트의 Code.gs가 예전 버전이라 이 기기만)"; }
-    catch { note = " (인터넷이 연결되면 다른 기기에도 알려요)"; }
-    toast("새 PIN으로 바꿨어요" + note);
-    staffUnlocked = true;
-    renderStaffHome();
-  };
-}
-
-function lockStaff() { staffUnlocked = false; openStaff(); }
-
 /* 동기화가 끝나면 보고 있던 화면을 새로 그림 (입력 중인 화면은 그대로) */
 function afterSync(r) {
+  if (r && r.auth) return;                     // 로그인 화면으로 이미 바뀜
+  if (!staffUnlocked) return;
   if (r && r.error) toast(`⚠ 시트 동기화 실패: ${r.error}`);
-  else if (r && r.pin === "adopted") toast("🔑 관리자 PIN이 다른 기기에서 정한 PIN으로 바뀌었어요");
   const v = document.querySelector("[data-view]");
   if (!v) return;
   if (v.dataset.view === "home") renderStaffHome(document.getElementById("q").value);
@@ -544,22 +413,20 @@ function renderCurriculum(openId = null) {
  * ========================================================= */
 function renderStaffSettings() {
   if (!staffUnlocked) return openStaff();
-  const st = loadSheetSettings();
   const nTest = sampleCount();
   $app.innerHTML = `
     <section class="staff s-settings" data-view="settings">
       ${staffNav("settings")}
 
-      <h2>구글 시트 연결</h2>
-      <p class="s-sub">연결하면 모든 기기에서 같은 기록을 봐요. 방법: sheets/시트_연동_안내.md</p>
-      <input id="url" type="text" autocomplete="off" placeholder="웹 앱 주소 https://script.google.com/macros/s/…/exec" value="${esc(st.url)}">
-      <input id="token" type="text" autocomplete="off" placeholder="비밀값 (스크립트의 TOKEN)" value="${esc(st.token)}">
-      <p class="s-msg" id="test-msg"></p>
+      <h2>로그인</h2>
+      <p class="s-sub">이 기기는 구글 시트와 연결돼 있어요. 로그인한 모든 기기에서 같은 기록을 보고 고쳐요.
+        ${lastSyncTime() ? `<br>마지막으로 맞춘 때: ${esc(new Date(lastSyncTime()).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" }))}` : ""}</p>
       <div class="s-row-btns">
-        <button class="s-btn" id="test">연결 테스트</button>
-        <button class="s-btn primary" id="save">저장</button>
-        ${st.url ? `<button class="s-btn danger" id="off">연결 끊기</button>` : ""}
+        <button class="s-btn" id="sync2">🔄 지금 맞추기</button>
+        <button class="s-btn danger" id="logout">🔒 로그아웃</button>
       </div>
+      <p class="s-msg" id="sync-msg" role="status"></p>
+      <p class="s-sub">로그아웃하면 이 기기에서 기록이 지워져요 (시트에는 그대로 있어요). 여럿이 쓰는 기기에서는 꼭 로그아웃해 주세요.</p>
 
       <h2>공휴일 넣기</h2>
       ${(() => {
@@ -572,7 +439,7 @@ function renderStaffSettings() {
       <textarea id="hol" rows="4" placeholder="한 줄에 하루씩 — 날짜 이름&#10;2029-02-12 설날&#10;2029-02-13 설 연휴&#10;2029-09-21 추석"></textarea>
       <p class="s-msg" id="hol-msg"></p>
       <div class="s-row-btns"><button class="s-btn primary" id="hol-add">공휴일로 넣기</button></div>
-      <p class="s-sub">넣은 날은 예약표에 빨갛게 표시되고 예약을 받지 않아요. 잘못 넣었으면 예약표에서 그 날짜를 눌러 <b>공휴일에서 빼기</b>. 시트를 연결하면 모든 기기에 같이 들어가요.</p>
+      <p class="s-sub">넣은 날은 예약표에 빨갛게 표시되고 예약을 받지 않아요. 잘못 넣었으면 예약표에서 그 날짜를 눌러 <b>공휴일에서 빼기</b>. 로그인한 모든 기기에 같이 들어가요.</p>
 
       <h2>테스트 어르신</h2>
       <p class="s-sub">연습용 가상 어르신 ${SAMPLE_PEOPLE.length}분과 예약·방문 기록 몇 건 (이 기기에만, 시트로 안 보냄)${nTest ? ` — 지금 ${nTest}분 들어 있음` : ""}</p>
@@ -582,7 +449,7 @@ function renderStaffSettings() {
       </div>
 
       <h2>예전 기록 불러오기</h2>
-      <p class="s-sub">예전 예약·방문 기록을 앱 양식으로 바꾼 파일(.json)을 넣어요. 이미 있는 기록은 건너뛰어요. <b>한 기기에서만</b> 하면 시트로 다른 기기에도 들어가요.</p>
+      <p class="s-sub">예전 예약·방문 기록을 앱 양식으로 바꾼 파일(.json)을 넣어요. 이미 있는 기록은 건너뛰어요. <b>한 기기에서만</b> 하면 다른 기기에도 들어가요.</p>
       <input id="imp-file" type="file" accept=".json,application/json" aria-label="불러올 기록 파일">
       <p class="s-msg" id="imp-msg" role="status"></p>
       <div class="s-row-btns"><button class="s-btn primary" id="imp-ok" hidden>기록 넣기</button></div>
@@ -590,48 +457,26 @@ function renderStaffSettings() {
       <h2>내려받기</h2>
       <div class="s-row-btns"><button class="s-btn" id="csv">엑셀(CSV) 내려받기</button></div>
 
-      <h2>관리자 PIN 바꾸기</h2>
-      <p class="s-sub">${!st.url ? "지금은 <b>이 기기에서만</b> 쓰는 PIN이에요. 구글 시트를 연결하면 모든 기기가 같은 PIN을 써요."
-        : localStorage.getItem(PIN_OLD_SCRIPT_KEY) ? "⚠ 시트의 Code.gs가 예전 버전이라 PIN이 이 기기에만 바뀌어요. 새 Code.gs를 Apps Script에 붙여 넣고 <b>새 버전으로 배포</b>해 주세요."
-        : "시트에 연결된 <b>모든 기기가 같은 PIN</b>을 써요 (숫자 4~6자리). 여기서 바꾸면 다른 기기도 다음에 열 때 바뀌어요."}</p>
-      <div class="s-pinrow">
-        <input id="curpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="지금 PIN">
-        <input id="newpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="새 PIN">
-        <input id="newpin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="새 PIN 한 번 더">
-      </div>
-      <p class="s-msg" id="pin-msg"></p>
-      <div class="s-row-btns"><button class="s-btn primary" id="pin">바꾸기</button></div>
+      <h2>비밀번호 바꾸기</h2>
+      <p class="s-sub">모든 기기가 같은 비밀번호를 써요. 바꾸면 <b>다른 기기는 모두 다시 로그인</b>해야 해요. 담당자가 바뀌거나 기기를 잃어버렸을 때 꼭 바꿔 주세요.</p>
+      <form id="pwc" data-pwform>
+        ${pwField("pw", "지금 비밀번호", "current-password")}
+        ${pwField("pw-new", "새 비밀번호 (PIN도 돼요)", "new-password")}
+        ${pwField("pw-new2", "새 비밀번호 한 번 더", "new-password")}
+        ${showBox}
+        <p class="s-msg" id="pw-msg" role="status"></p>
+        <button class="s-btn primary" id="pw-ok">바꾸기</button>
+      </form>
     </section>`;
-  const read = () => ({ url: document.getElementById("url").value.trim(), token: document.getElementById("token").value.trim() });
-  const msg = (t) => (document.getElementById("test-msg").textContent = t);
-  const valid = (v) => /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(v.url);
-
   bindNav();
-  document.getElementById("test").onclick = async () => {
-    const v = read();
-    if (!valid(v)) return msg("⚠ 주소는 https://script.google.com/macros/s/…/exec 형태여야 해요");
-    msg("확인하는 중…");
-    try {
-      const out = await (await fetch(`${v.url}?${new URLSearchParams({ token: v.token, action: "ping" })}`)).json();
-      msg(out.ok ? `✓ 연결됨 — ${out.sheet}` : `⚠ ${out.error}`);
-    } catch (e) {
-      msg("⚠ 연결 실패 — 인터넷과 배포 설정(액세스: 모든 사용자)을 확인하세요");
-    }
-  };
-  document.getElementById("save").onclick = async () => {
-    const v = read();
-    if (!valid(v) || !v.token) return msg("⚠ 주소와 비밀값을 모두 넣어주세요");
-    localStorage.setItem(SHEET_SETTINGS_KEY, JSON.stringify(v));
-    msg("저장했어요. 시트와 맞추는 중…");
+  bindShow();
+  document.getElementById("logout").onclick = lockStaff;
+  document.getElementById("sync2").onclick = async (e) => {
+    const $m = document.getElementById("sync-msg");
+    e.target.disabled = true; $m.textContent = "맞추는 중…";
     const r = await syncNow();
-    msg(r.error ? `⚠ 동기화 실패: ${r.error}` : `✓ 완료 — 보냄 ${r.pushed}건, 받음 ${r.pulled}건`
-      + (r.pin === "adopted" ? " · 🔑 관리자 PIN이 시트의 공용 PIN으로 바뀌었어요 (다음에 열 때 그 PIN으로)" : r.pin === "sent" ? " · 🔑 이 기기 PIN을 모든 기기 공용 PIN으로 정했어요" : ""));
-  };
-  const $off = document.getElementById("off");
-  if ($off) $off.onclick = () => {
-    if (!confirm("구글 시트 연결을 끊을까요? (시트와 이 기기의 기록은 그대로 남아요)")) return;
-    localStorage.removeItem(SHEET_SETTINGS_KEY);
-    renderStaffSettings();
+    e.target.disabled = false;
+    $m.textContent = r.error ? `⚠ ${r.error}` : `✓ 완료 — 보냄 ${r.pushed}건, 받음 ${r.pulled}건`;
   };
   document.getElementById("hol-add").onclick = () => {
     const $m = document.getElementById("hol-msg");
@@ -652,25 +497,23 @@ function renderStaffSettings() {
   };
   document.getElementById("csv").onclick = downloadCsvs;
   bindImport();
-  document.getElementById("pin").onclick = async () => {
-    const $m = document.getElementById("pin-msg");
-    const val = (id) => document.getElementById(id).value.trim();
-    const cur = val("curpin"), p = val("newpin");
-    if (pinHash(cur) !== localStorage.getItem(PIN_KEY)) return ($m.textContent = "⚠ 지금 PIN이 맞지 않아요");
-    if (!/^\d{4,6}$/.test(p)) return ($m.textContent = "⚠ 새 PIN은 숫자 4~6자리");
-    if (p !== val("newpin2")) return ($m.textContent = "⚠ 새 PIN 두 번이 서로 달라요");
-    ["curpin", "newpin", "newpin2"].forEach((id) => (document.getElementById(id).value = ""));
-    const at = nowIso();
-    setPin(pinHash(p), at, false);
-    if (!sheetEnabled()) return ($m.textContent = "✓ 바꿨어요 (이 기기)");
-    $m.textContent = "바꿨어요. 시트에 알리는 중…";
+  document.getElementById("pwc").onsubmit = async (e) => {
+    e.preventDefault();
+    const $m = document.getElementById("pw-msg"), $ok = document.getElementById("pw-ok");
+    const bad = !pwVal("pw") ? "⚠ 지금 비밀번호를 넣어 주세요" : badPassword(pwVal("pw-new"), pwVal("pw-new2"));
+    if (bad) return ($m.textContent = bad);
+    $ok.disabled = true; $m.textContent = "바꾸는 중…";
     try {
-      const ok = await sendPin(pinHash(p), at);
-      $m.textContent = ok ? "✓ 바꿨어요 — 모든 기기에 같은 PIN으로 적용돼요"
-        : "⚠ 이 기기만 바뀌었어요. 시트의 Code.gs를 새 버전으로 바꿔 주세요";
-    } catch {
-      $m.textContent = "✓ 이 기기는 바뀌었어요. 인터넷이 연결되면 시트에도 알려요";
-    }
+      const keep = !!localStorage.getItem(SESSION_KEY);
+      const out = await sheetPost({ action: "changePassword", password: pwVal("pw"), next: pwVal("pw-new"), remember: keep });
+      saveSession({ key: out.pass, exp: out.exp }, keep);
+      e.target.reset();
+      document.querySelectorAll("#pwc .s-pw input").forEach((i) => (i.type = "password"));
+      $m.textContent = "✓ 바꿨어요. 다른 기기에서는 새 비밀번호로 다시 로그인해 주세요";
+    } catch (err) {
+      $m.textContent = `⚠ ${err.message}`;
+      if (err.code === "login") sessionEnded();
+    } finally { $ok.disabled = false; }
   };
 }
 
@@ -741,7 +584,7 @@ function bindImport() {
     $f.value = "";
     const done = `✓ 넣었어요 — 예약 ${p.bookings.length}건 · 방문 기록 ${p.visits.length}건 · 쉬는 날 ${p.blocks.length}일`;
     if (!sheetEnabled()) return ($m.textContent = `${done} (이 기기에만. 시트를 연결하면 다른 기기에도 들어가요)`);
-    $m.textContent = `${done}. 시트로 보내는 중이에요. 많으면 10분 넘게 걸려요. 이 화면을 닫지 마세요…`;
+    $m.textContent = `${done}. 시트로 보내는 중이에요. 아래에 진행 상황이 나와요. 이 화면을 닫지 마세요…`;
     const r = await syncNow();
     if (!$m.isConnected) return afterSync(r);
     $m.textContent = r.error ? `${done}. ⚠ 시트로 다 못 보냈어요 (남은 기록 ${pendingCount()}건). 앱을 다시 열면 이어서 보내요: ${r.error}` : `${done}. 시트에도 다 들어갔어요`;
@@ -774,9 +617,11 @@ function downloadCsvs() {
 /* =========================================================
  * 시작
  * ========================================================= */
+if (loadSession() && loadSession().exp < Date.now()) clearSession();
+if (sheetEnabled()) unlockStaff();
 openStaff();
-if (sheetEnabled()) syncNow();
-window.addEventListener("online", () => { if (sheetEnabled()) syncNow().then(afterSync); });
+if (sheetEnabled()) syncNow().then(afterSync); else wipeIfAbandoned();
+window.addEventListener("online", () => { if (staffUnlocked && sheetEnabled()) syncNow().then(afterSync); });
 
 // 오프라인 사용 준비 (웹 주소로 열었을 때만)
 let reloadedForUpdate = false;
