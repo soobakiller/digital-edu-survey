@@ -648,3 +648,17 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 #sync-bar span { opacity: .85; }
 #sync-bar i { position: absolute; left: 0; bottom: 0; height: 5px; background: #6db3ff; transition: width .3s; }
 @media print { #sync-bar { display: none; } }
+
+/* ---------- 참석 / 미참 ---------- */
+.c-item.came { color: #1d7a3f; }
+.c-item.noshow, .c-row.noshow .w > b, .c-row.noshow .w > .nm, .c-row.noshow .t { color: var(--red); text-decoration: line-through; }
+.c-row { display: flex; flex-wrap: wrap; }
+.c-row .t { flex: 0 0 64px; }
+.c-row .w { flex: 1 1 220px; min-width: 0; }
+.c-row .att { display: flex; gap: 6px; }
+.c-row .att button { font: inherit; font-size: 16px; font-weight: 700; min-height: 44px; padding: 6px 14px; border: 1.5px solid #c3cad5; border-radius: 10px; background: #fff; color: #46505e; cursor: pointer; white-space: nowrap; }
+.c-row .att .in.on { background: #1d7a3f; border-color: #1d7a3f; color: #fff; }
+.c-row .att .no.on { background: var(--red); border-color: var(--red); color: #fff; }
+.c-row .w small.c-no { color: var(--red); }
+.c-row .c-no .s-link, .c-row .c-more { padding: 0 4px; font-size: 14px; }
+@media (max-width: 640px) { .c-row .att { flex: 1 1 100%; } .c-row .att button { flex: 1; } .c-row .a { margin-left: auto; } }

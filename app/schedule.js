@@ -6,7 +6,7 @@
  *
  * 저장: { bookings: [...], blocks: [...] }
  *  예약   : { id, date, time "14:30", end "", people: [{ name, studentId? }], what, memo, canceled, seriesId?,
- *            updatedAt, synced, deleted?, test? }
+ *            noShow?, noShowCut?, autoRemovedBy?, removedPeople?, updatedAt, synced, deleted?, test? }
  *  막은 날: { id "blk_YYYY-MM-DD", date, reason, updatedAt, synced, deleted?, test? }
  *  지우기는 deleted 표시로 남겨 둠 → 다른 기기에도 '지워졌다'가 전달됨
  * ========================================================= */
@@ -108,6 +108,95 @@ function clearBlock(date) {
   if (s.blocks.some((x) => x.id === `blk_${date}`)) { touchItem(s.blocks, { id: `blk_${date}`, deleted: true }); saveSched(s); }
 }
 
+/* ---------- 참석 / 미참 ----------
+ * 참석: 방문 기록이 생김 (그 방문 기록이 있으면 '참석'으로 봄 — 따로 저장하지 않음)
+ * 미참: 예약에 noShow 표시를 남김
+ * 연속으로 NO_SHOW_LIMIT번 미참이면 내일 이후 그분 예약을 자동으로 뺌
+ *  - 한 번이라도 오시면 횟수는 처음부터. 자동으로 뺀 뒤에도 처음부터 → 다시 등록한 예약은 그대로 남음
+ *  - 기준이 된 예약에 noShowCut(그분 이름 목록), 뺀 예약에 autoRemovedBy / removedPeople 을 남겨서 되돌릴 수 있음 */
+const NO_SHOW_LIMIT = 3;
+const ATT_MARK = { in: "✓", no: "✗" }, ATT_CLASS = { in: "came", no: "noshow" };
+
+const nameKey = (s) => (s || "").replace(/\s/g, "");
+function samePerson(p, q) {
+  if (p.studentId && q.studentId) return p.studentId === q.studentId;
+  if (nameKey(p.name) !== nameKey(q.name)) return false;
+  if (!p.studentId && !q.studentId) return true;
+  return loadDb().students.filter((s) => nameKey(s.name) === nameKey(p.name)).length <= 1;   // 동명이인이 있으면 다른 분으로 봄
+}
+const hasPerson = (b, p) => (b.people || []).some((q) => samePerson(p, q));
+/* "in" 참석 / "no" 미참 / "" 아직 */
+const attendanceOf = (b) => (!(b.people || []).length || b.canceled ? "" : visitOfBooking(b) ? "in" : b.noShow ? "no" : "");
+
+/* 이분이 b까지 연속으로 몇 번 미참인지 */
+function noShowStreak(p, b) {
+  const key = (x) => x.date + (x.time || "");
+  const came = loadVisits().filter((v) => !v.deleted && (v.name || "").split(/[,，、]/).some((n) => samePerson(p, { name: n, studentId: v.studentId })))
+    .map((v) => v.date).filter((d) => d <= b.date).sort().pop() || "";
+  const mine = loadSched().bookings.filter((x) => x.noShow && !x.deleted && !x.canceled && hasPerson(x, p) && key(x) <= key(b));
+  const cut = mine.filter((x) => x.id !== b.id && (x.noShowCut || []).includes(nameKey(p.name))).map(key).sort().pop() || "";
+  return mine.filter((x) => x.date > came && key(x) > cut).length;
+}
+/* 미참 표시. 자동으로 뺀 예약 수를 돌려줌 */
+function markNoShow(id) {
+  saveBooking({ id, noShow: true });
+  const b = loadSched().bookings.find((x) => x.id === id);
+  const today = todayStr();
+  let removed = 0;
+  b.people.filter((p) => noShowStreak(p, b) >= NO_SHOW_LIMIT).forEach((p) => {
+    const s = loadSched();
+    touchItem(s.bookings, { id, noShowCut: [...(s.bookings.find((x) => x.id === id).noShowCut || []), nameKey(p.name)] });
+    s.bookings.filter((x) => !x.deleted && !x.canceled && x.date > today && x.date > b.date && hasPerson(x, p)).forEach((x) => {
+      const others = x.people.filter((q) => !samePerson(p, q));
+      // 다른 분과 같이 한 예약이면 그분만 빼고 예약은 남김
+      touchItem(s.bookings, others.length
+        ? { id: x.id, people: others, removedPeople: [...(x.removedPeople || []), ...x.people.filter((q) => samePerson(p, q)).map((q) => ({ ...q, by: id }))] }
+        : { id: x.id, deleted: true, autoRemovedBy: id });
+      removed++;
+    });
+    saveSched(s);
+  });
+  return removed;
+}
+/* 이 미참 때문에 자동으로 빠진 예약 */
+const autoRemovedOf = (id) => loadSched().bookings.filter((x) => (x.deleted && x.autoRemovedBy === id) || (x.removedPeople || []).some((p) => p.by === id));
+function restoreAutoRemoved(id) {
+  const list = autoRemovedOf(id), s = loadSched();
+  list.forEach((x) => {
+    const back = (x.removedPeople || []).filter((p) => p.by === id);
+    touchItem(s.bookings, {
+      id: x.id, removedPeople: (x.removedPeople || []).filter((p) => p.by !== id),
+      people: [...x.people, ...back.filter((p) => !hasPerson(x, p)).map(({ by, ...p }) => p)],
+      ...(x.autoRemovedBy === id ? { deleted: false, autoRemovedBy: "" } : {}),
+    });
+  });
+  saveSched(s);
+  return list.length;
+}
+/* 미참 풀기: 자동으로 빠졌던 예약도 되살림 */
+function clearNoShow(id) {
+  const n = restoreAutoRemoved(id);
+  saveBooking({ id, noShow: false, noShowCut: [] });
+  return n;
+}
+/* 참석 → 방문 기록. 그날 이분 방문 기록이 이미 있으면 새로 만들지 않고 이어 줌 */
+function markAttended(b) {
+  const had = visitOfBooking(b);
+  if (had) return had;
+  const p = b.people.length === 1 ? b.people[0] : null;
+  const same = p && loadVisits().find((v) => !v.deleted && !v.bookingId && v.date === b.date && !/[,，、]/.test(v.name || "") && samePerson(p, { name: v.name, studentId: v.studentId }));
+  return same ? saveVisit({ id: same.id, bookingId: b.id, reserved: true, madeBy: "link" }) : saveVisit({ ...visitFromBooking(b), madeBy: "booking" });
+}
+/* 참석 풀기: 참석 버튼으로 만든 방문 기록만 지움. 직접 적은 기록이면 건드리지 않고 false */
+function undoAttended(b) {
+  const v = visitOfBooking(b);
+  if (!v) return true;
+  if (v.madeBy === "booking") deleteVisit(v.id);
+  else if (v.madeBy === "link") saveVisit({ id: v.id, bookingId: "", reserved: false, madeBy: "" });
+  else return false;
+  return true;
+}
+
 /* 사람 이름 표시: "노단임, 김경준님" */
 const peopleText = (b) => (b.people || []).length ? b.people.map((p) => p.name).join(", ") + "님" : "";
 function bookingText(b) {
@@ -118,7 +207,7 @@ function bookingText(b) {
 function upcomingBookingsOf(student) {
   const today = todayStr();
   const sameName = loadDb().students.filter((x) => x.name === student.name).length === 1;
-  return loadSched().bookings.filter((b) => !b.deleted && !b.canceled && b.date >= today &&
+  return loadSched().bookings.filter((b) => !b.deleted && !b.canceled && !b.noShow && b.date >= today &&
     (b.people || []).some((p) => p.studentId === student.id || (!p.studentId && sameName && p.name === student.name)))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
@@ -210,10 +299,11 @@ function renderSchedule() {
     if (+date.slice(5, 7) !== m) return `<div class="c-cell out"></div>`;
     const blk = blockOf(date);
     const list = bookingsOn(date);
+    const st = Object.fromEntries(list.map((b) => [b.id, attendanceOf(b)]));
     return `<button class="c-cell ${blk ? "blocked" : ""} ${date === today ? "today" : ""}" data-day="${date}">
       <div class="c-num">${+date.slice(8)}</div>
       ${blk ? `<div class="c-block">${esc(blk.reason)}</div>` : ""}
-      ${list.map((b) => `<div class="c-item ${b.canceled ? "canceled" : ""} ${hit(b) ? "hit" : q ? "dim" : ""}">- ${esc(bookingText(b))}</div>`).join("")}
+      ${list.map((b) => `<div class="c-item ${b.canceled ? "canceled" : ""} ${ATT_CLASS[st[b.id]] || ""} ${hit(b) ? "hit" : q ? "dim" : ""}">${ATT_MARK[st[b.id]] || "-"} ${esc(bookingText(b))}</div>`).join("")}
     </button>`;
   };
 
@@ -223,7 +313,7 @@ function renderSchedule() {
     // 이름 검색 결과: 이번 달 + 앞으로의 예약
     const found = q ? loadSched().bookings.filter((b) => !b.deleted && hit(b) && (b.date.slice(0, 7) === schedMonth || b.date >= today))
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) : [];
-    return `${q ? `<div class="c-found">${found.length ? found.map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${esc(bookingText(b))}${b.canceled ? " (취소)" : ""}</button>`).join("") : `<span class="s-sub">예약이 없어요</span>`}</div>` : ""}
+    return `${q ? `<div class="c-found">${found.length ? found.map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${esc(bookingText(b))}${b.canceled ? " (취소)" : { in: " (참석)", no: " (미참)" }[attendanceOf(b)] || ""}</button>`).join("") : `<span class="s-sub">예약이 없어요</span>`}</div>` : ""}
       <div class="c-grid">
         ${["월", "화", "수", "목", "금"].map((w) => `<div class="c-wd">${w}</div>`).join("")}
         ${weeks.map((w) => w.map(cell).join("")).join("")}
@@ -245,7 +335,7 @@ function renderSchedule() {
       </div>
       <input id="sq" type="search" autocomplete="off" placeholder="🔍 이름으로 예약 찾기" value="${esc(schedQuery)}">
       <div id="cal-body">${body()}</div>
-      <p class="s-sub s-hint">날짜를 누르면 예약을 넣거나 고칠 수 있어요. 행사·휴무 날은 날짜를 눌러 <b>🚫 이 날 막기</b>를 하면 빨갛게 표시되고 예약을 받지 않아요.</p>
+      <p class="s-sub s-hint">날짜를 누르면 예약을 넣거나 고치고, 오셨는지 <b>참석 / 미참</b>을 누를 수 있어요 (✓ 참석 · ✗ 미참). 행사·휴무 날은 날짜를 눌러 <b>🚫 이 날 막기</b>를 하면 빨갛게 표시되고 예약을 받지 않아요.</p>
     </section>`;
 
   const go = (delta) => { const d = new Date(y, m - 1 + delta, 1); schedMonth = ymd(d).slice(0, 7); renderSchedule(); };
@@ -274,6 +364,16 @@ function renderDay(date, editId = null) {
   // 예전 예약의 '스마트폰 교육' 같은 글은 '기타'로 보여 줌 (글은 그대로)
   f.kind = WHAT_PRESETS.slice(0, 2).includes(f.what) ? f.what : "기타";
   const wkend = dow(date) === 0 || dow(date) === 6;
+  // 참석·미참은 오늘까지의 예약에만 (이름이 있고 취소가 아닌 것)
+  const canMark = (b) => date <= todayStr() && (b.people || []).length && !b.canceled;
+  const noShowNote = (b) => {
+    const st = attendanceOf(b);
+    if (st === "in") { const v = visitOfBooking(b); return `<button class="s-link c-more" data-visit="${v.id}">방문 기록 ${v.gender && v.age && v.dong ? "보기" : "— 빠진 칸 적기"}</button>`; }
+    if (st !== "no") return "";
+    const n = Math.max(...b.people.map((p) => noShowStreak(p, b))), gone = autoRemovedOf(b.id).length;
+    return `${n > 1 ? `<small class="c-no">연속 ${n}번째 미참</small>` : ""}${gone ? `<small class="c-no">이후 예약 ${gone}건이 자동으로 빠졌어요 <button class="s-link" data-restore="${b.id}">되살리기</button></small>` : ""}`;
+  };
+
 
   const draw = () => {
     $app.innerHTML = `
@@ -290,13 +390,18 @@ function renderDay(date, editId = null) {
         ${blk ? `<div class="c-blockbar">🚫 ${esc(blk.reason)} — 예약을 받지 않는 날이에요</div>` : ""}
 
         ${list.length ? `<div class="c-list">${list.map((b) => `
-          <div class="c-row ${b.canceled ? "canceled" : ""} ${b.id === editId ? "editing" : ""}">
+          <div class="c-row ${b.canceled ? "canceled" : ATT_CLASS[attendanceOf(b)] || ""} ${b.id === editId ? "editing" : ""}">
             <span class="t">${fmtTime(b.time)}${b.end ? `<small>~${fmtTime(b.end)}</small>` : ""}</span>
             <span class="w">
               ${(b.people || []).map((p) => p.studentId && getStudent(p.studentId) ? `<button class="s-link nm" data-stu="${p.studentId}">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`).join(", ")}${(b.people || []).length ? "님 " : ""}${esc(b.what || "")}
               ${b.memo ? `<small>${esc(b.memo)}</small>` : ""}
               ${b.canceled ? `<i class="c-tag">취소</i>` : ""}
+              ${noShowNote(b)}
             </span>
+            ${canMark(b) ? `<span class="att">
+              <button class="in ${attendanceOf(b) === "in" ? "on" : ""}" data-in="${b.id}">✓ 참석</button>
+              <button class="no ${attendanceOf(b) === "no" ? "on" : ""}" data-no="${b.id}">✗ 미참</button>
+            </span>` : ""}
             <span class="a">
               <button class="s-link" data-edit="${b.id}">고치기</button>
               <button class="s-link" data-cancel="${b.id}">${b.canceled ? "취소 풀기" : "취소"}</button>
@@ -375,6 +480,38 @@ function renderDay(date, editId = null) {
     document.getElementById("jump").onchange = (e) => { if (e.target.value) renderDay(e.target.value); };
     document.querySelectorAll("[data-stu]").forEach((b) => (b.onclick = () => renderStudent(b.dataset.stu)));
     document.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => renderDay(date, b.dataset.edit)));
+    const pick = (id) => loadSched().bookings.find((y) => y.id === id);
+    const HAND = "수업 기록이나 직접 적은 방문 기록이 있어서 참석으로 나와요. 잘못된 기록이면 📋 방문 기록에서 지워 주세요.";
+    document.querySelectorAll("[data-in]").forEach((b) => (b.onclick = () => {
+      const x = pick(b.dataset.in);
+      if (attendanceOf(x) === "in") {                       // 다시 누르면 풀기
+        if (!["booking", "link"].includes(visitOfBooking(x).madeBy)) return alert(HAND);
+        if (!confirm(`${peopleText(x)} 참석을 풀까요? 참석으로 남긴 방문 기록도 빠져요.`)) return;
+        undoAttended(x); toast("참석을 풀었어요");
+      } else {
+        const v = markAttended(x);                          // 미참이었으면 saveVisit이 풀어 줌
+        toast(v.madeBy === "link" ? "참석 — 이미 있던 방문 기록에 이어 줬어요" : "참석 — 방문 기록에 남겼어요");
+      }
+      afterSchedChange(date, editId);
+    }));
+    document.querySelectorAll("[data-no]").forEach((b) => (b.onclick = () => {
+      const x = pick(b.dataset.no), st = attendanceOf(x);
+      if (st === "no") {
+        const n = clearNoShow(x.id);
+        toast(n ? `미참을 풀고 빠졌던 예약 ${n}건을 되살렸어요` : "미참을 풀었어요");
+      } else {
+        if (st === "in") {
+          if (!["booking", "link"].includes(visitOfBooking(x).madeBy)) return alert(HAND);
+          if (!confirm(`${peopleText(x)} 참석으로 남긴 방문 기록을 빼고 미참으로 바꿀까요?`)) return;
+          undoAttended(x);
+        }
+        const n = markNoShow(x.id);
+        toast(n ? `연속 ${NO_SHOW_LIMIT}번 미참이라 이후 예약 ${n}건을 자동으로 뺐어요` : "미참으로 남겼어요");
+      }
+      afterSchedChange(date, editId);
+    }));
+    document.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = () => { toast(`예약 ${restoreAutoRemoved(b.dataset.restore)}건을 되살렸어요`); afterSchedChange(date, editId); }));
+    document.querySelectorAll("[data-visit]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.visit)));
     document.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => {
       const x = list.find((y) => y.id === b.dataset.cancel);
       saveBooking({ id: x.id, canceled: !x.canceled });
@@ -504,6 +641,10 @@ function loadSampleSchedule() {
   add(day(0, 4), "11:00", who(5), "심화교육");
   add(day(1, 0), "10:30", who(6), "기초교육", { canceled: true });
   add(day(1, 3), "15:00", [{ name: "테스트손님" }], "컴퓨터 교육", { memo: "오실 수도 있고 못 오실 수도" });
+  // 미참 연습: 지난 2번 미참 → 오늘 예약에서 미참을 누르면 이후 예약이 자동으로 빠짐
+  const guest = [{ name: "테스트미참" }];
+  [-14, -7].forEach((n) => add(addDays(todayStr(), n), "16:00", guest, "기초교육", { noShow: true }));
+  [0, 7, 14].forEach((n) => add(addDays(todayStr(), n), "16:00", guest, "기초교육"));
   s.blocks.push({ id: `blk_${day(1, 2)}`, date: day(1, 2), reason: "복지관 행사 (테스트)", updatedAt: t, synced: false, test: true });
   saveSched(s);
 }

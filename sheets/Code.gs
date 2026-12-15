@@ -276,7 +276,7 @@ function saveSchedule_(ss, data) {
     const d = b.display || {};
     const { display, ...raw } = b;
     return [b.id, b.date, d.weekday || '', b.time || '', b.end || '', d.people || '', b.what || '', b.memo || '',
-      b.deleted ? '삭제' : b.canceled ? '취소' : '', b.updatedAt || '', JSON.stringify(raw)];
+      b.deleted ? (b.autoRemovedBy ? '자동 삭제(미참)' : '삭제') : b.canceled ? '취소' : b.noShow ? '미참' : '', b.updatedAt || '', JSON.stringify(raw)];
   });
   bulkUpsert_(table_(ss, SHEET_BOOKINGS, BOOKING_HEADERS, 2), bookings, 9);
   const blocks = (data.blocks || []).map((b) => {

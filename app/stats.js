@@ -122,7 +122,7 @@ function computeStats(period, realOnly = false) {
     learned: top(learned),
     hard,
     growth: Object.entries(need).map(([id, r]) => ({ id, title: statTitle(id), ...r })).sort((a, b) => b.need - a.need || b.done - a.done),
-    booking: { total: bookings.filter((b) => !b.canceled).length, canceled: bookings.filter((b) => b.canceled).length, people: bookedPeople.size,
+    booking: { total: bookings.filter((b) => !b.canceled).length, canceled: bookings.filter((b) => b.canceled).length, noShow: bookings.filter((b) => attendanceOf(b) === "no").length, people: bookedPeople.size,
       kinds: Object.entries(kinds).sort((a, b) => b[1] - a[1]) },
     visits: { total: visits.length, people: visits.reduce((n, v) => n + headCount(v), 0),
       what: Object.entries(visitWhat).sort((a, b) => b[1] - a[1]) },
@@ -159,7 +159,7 @@ function renderStats() {
         <div class="v-card big"><small>수업</small><b>${st.lessons}</b>회 · <b>${st.learners}</b>명</div>
         <div class="v-card big"><small>새로 설문</small><b>${st.surveyed}</b>명</div>
         <div class="v-card big"><small>6주 수료</small><b>${st.finished}</b>명</div>
-        <div class="v-card big"><small>예약</small><b>${st.booking.total}</b>건 · <b>${st.booking.people}</b>명${st.booking.canceled ? `<div>취소 ${st.booking.canceled}건</div>` : ""}</div>
+        <div class="v-card big"><small>예약</small><b>${st.booking.total}</b>건 · <b>${st.booking.people}</b>명${st.booking.canceled || st.booking.noShow ? `<div>취소 ${st.booking.canceled}건 · 미참 ${st.booking.noShow}건</div>` : ""}</div>
         <div class="v-card big"><small>방문 기록</small><b>${st.visits.total}</b>건 · <b>${st.visits.people}</b>명</div>
       </div>
 
@@ -212,7 +212,7 @@ function downloadStatsCsv() {
     ["수업", `${st.lessons}회`, `${st.learners}명`],
     ["새로 설문", `${st.surveyed}명`],
     ["6주 수료", `${st.finished}명`],
-    ["예약", `${st.booking.total}건`, `${st.booking.people}명`, `취소 ${st.booking.canceled}건`],
+    ["예약", `${st.booking.total}건`, `${st.booking.people}명`, `취소 ${st.booking.canceled}건`, `미참 ${st.booking.noShow}건`],
     ["방문 기록", `${st.visits.total}건`, `${st.visits.people}명`],
     [],
     ["많이 배운 교육", "배운 분(명)"],

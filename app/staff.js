@@ -544,7 +544,7 @@ function planImport(data) {
   take("bookings", data.bookings, s.bookings,
     (b) => `${b.date}|${b.time}|${squash((b.people || []).map((p) => p.name).join(",") || b.what)}`,
     (b) => ({ time: str(b.time), end: str(b.end), people: (Array.isArray(b.people) ? b.people : []).map((p) => ({ name: str(p.name) })).filter((p) => p.name),
-      what: str(b.what), memo: str(b.memo), canceled: !!b.canceled }));
+      what: str(b.what), memo: str(b.memo), canceled: !!b.canceled, ...(b.noShow ? { noShow: true } : {}) }));
   take("blocks", (Array.isArray(data.blocks) ? data.blocks : []).map((b) => ({ ...b, id: `blk_${b && b.date}` })), s.blocks, (b) => b.date,
     (b) => ({ reason: str(b.reason), holiday: !!b.holiday, deleted: false }));
   take("visits", data.visits, loadVisits(), (v) => `${v.date}|${v.time}|${squash(v.name) || v.id}`,

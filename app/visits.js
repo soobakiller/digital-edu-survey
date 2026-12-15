@@ -24,6 +24,8 @@ function saveVisit(v) {
   const next = { ...(i >= 0 ? list[i] : {}), id: v.id || uid("v"), ...v, updatedAt: nowIso(), synced: false };
   if (i >= 0) list[i] = next; else list.push(next);
   saveVisits(list);
+  // 오셨으니 미참 표시가 있으면 풀기 (자동으로 빠진 예약도 되살림)
+  if (next.bookingId && !next.deleted && loadSched().bookings.some((b) => b.id === next.bookingId && b.noShow)) clearNoShow(next.bookingId);
   return next;
 }
 function deleteVisit(id) { saveVisit({ id, deleted: true }); }
@@ -79,9 +81,20 @@ function visitFromBooking(b) {
   if ((st && st.test) || b.test) v.test = true;
   return v;
 }
+/* 날짜별 방문 기록 (읽기만). 달력·통계에서 예약마다 찾으므로, 기록이 바뀌었을 때만 다시 읽음 */
+let visitDayCache = { raw: null, days: {} };
+function visitsOnDay(date) {
+  const raw = localStorage.getItem(VISITS_KEY);
+  if (raw !== visitDayCache.raw) {
+    const days = {};
+    loadVisits().forEach((v) => { if (!v.deleted) (days[v.date] = days[v.date] || []).push(v); });
+    visitDayCache = { raw, days };
+  }
+  return visitDayCache.days[date] || [];
+}
 /* 이 예약으로 이미 남긴 방문 기록 (예약에서 만든 것, 또는 같은 날 같은 이름으로 '예약' 표시해 적은 것) */
 function visitOfBooking(b) {
-  const list = loadVisits().filter((v) => !v.deleted && v.date === b.date);
+  const list = visitsOnDay(b.date);
   const names = b.people.map((p) => p.name).join(", ").replace(/\s/g, "");
   return list.find((v) => v.bookingId === b.id) || list.find((v) => !v.bookingId && v.reserved && (v.name || "").replace(/\s/g, "") === names) || null;
 }
@@ -176,7 +189,7 @@ function renderVisits() {
   const today = todayStr();
   // 오늘 예약 중 아직 방문 기록이 없는 분 수 (＋ 방문 기록 버튼에 표시)
   const waiting = visitMonth === today.slice(0, 7)
-    ? bookingsOn(today).filter((b) => !b.canceled && (b.people || []).length && !visitOfBooking(b)).length : 0;
+    ? bookingsOn(today).filter((b) => !b.canceled && !b.noShow && (b.people || []).length && !visitOfBooking(b)).length : 0;
 
   const row = (v) => `
     <button class="v-row ${v.test ? "test" : ""}" data-v="${v.id}">
