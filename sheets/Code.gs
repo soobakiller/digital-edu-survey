@@ -2,7 +2,7 @@
  * 스마트폰 교육 — 설문 결과·수업 기록을 구글 시트에 모으기 (여러 기기·선생님이 함께 쓰는 저장소)
  *
  * 사용법은 같은 폴더의 시트_연동_안내.md 를 보세요.
- * 1) 아래 TOKEN 값을 아무도 모를 긴 문자로 바꾸고, 앱 설정에도 똑같이 넣습니다.
+ * 1) 아래 TOKEN 값을 아무도 모를 긴 문자로 바꿉니다. (앱에서 비밀번호를 처음 정하거나 잊었을 때만 씀)
  * 2) 배포 → 새 배포 → 유형: 웹 앱 / 실행 계정: 나 / 액세스: 모든 사용자
  *
  * 탭 구성
@@ -13,7 +13,7 @@
  *  - 방문기록    : 앱의 '📋 방문 기록' (디지털 e숲 방문자 리스트). 보기용 — 고치는 건 앱에서
  *  - 응답 원본   : 설문 답 전체 (한 분당 한 줄)
  *  - 한눈에 보기 / 주차별 수업 : 응답 원본을 자동으로 집계
- *  (관리자 PIN은 탭이 아니라 '프로젝트 설정 → 스크립트 속성'의 ADMIN_PIN 에 확인값으로 저장)
+ *  (관리자 비밀번호는 탭이 아니라 '프로젝트 설정 → 스크립트 속성'에 확인값으로만 저장)
  */
 
 const TOKEN = '여기에-비밀값을-넣으세요';
@@ -36,46 +36,144 @@ const BOOKING_HEADERS = ['예약ID', '날짜', '요일', '시간', '끝', '누�
 const BLOCK_HEADERS = ['ID', '날짜', '이유', '상태', '수정시각'];
 const VISIT_HEADERS = ['기록ID', '방문일자', '요일', '방문시간', '거주동', '성별', '이름', '연령대', '진행교육', '예약', '특이사항 / 사례', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
 
-/* ---------- 앱 → 시트 ---------- */
+/* ---------- 앱 → 시트 ----------
+ * 로그인 없이 되는 것: status(새 버전인지 확인) · login · setPassword(TOKEN을 아는 사람만)
+ * 나머지는 로그인하고 받은 출입증(pass)이 있어야 함 */
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
-    if (data.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
+    const action = data.action;
+    if (action === 'status') return json_({ ok: true, v: API_VERSION, ready: !!prop_('ADMIN_PASSWORD') });
+    if (action === 'login') return json_(locked_(() => login_(data)));
+    if (action === 'setPassword') return json_(locked_(() => setPassword_(data)));
+    if (!allowed_(data)) return json_(NEED_LOGIN);
+    if (action === 'changePassword') return json_(locked_(() => changePassword_(data)));
+    if (action === 'pull') return json_(pull_(data.rev));
 
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      const ss = SpreadsheetApp.getActiveSpreadsheet();
-      if (data.action === 'upsertStudent') upsertStudent_(ss, data);
-      else if (data.action === 'addSession') addSession_(ss, data);
-      else if (data.action === 'saveCurriculum') saveCurriculum_(ss, data);
-      else if (data.action === 'saveSchedule') saveSchedule_(ss, data);
-      else if (data.action === 'saveVisits') saveVisits_(ss, data);
-      else if (data.action === 'savePin') savePin_(data);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const out = locked_(() => {
+      if (action === 'upsertStudent') upsertStudent_(ss, data);
+      else if (action === 'addSession') addSession_(ss, data);
+      else if (action === 'saveCurriculum') saveCurriculum_(ss, data);
+      else if (action === 'saveSchedule') saveSchedule_(ss, data);
+      else if (action === 'saveVisits') saveVisits_(ss, data);
+      else if (action === 'savePin') savePin_(data);                       // 예전 버전 앱 호환
       else if (data.headers && data.values) upsertRaw_(ss, data);          // 예전 버전 앱 호환
-      else return json_({ ok: false, error: '알 수 없는 요청: ' + data.action });
-    } finally {
-      lock.releaseLock();
-    }
-    return json_({ ok: true });
+      else return { ok: false, error: '알 수 없는 요청: ' + action };
+      SpreadsheetApp.flush();
+      setProp_('REV', Utilities.getUuid());   // '바뀐 것이 있다'는 표시 → 다른 기기가 새로 받아 감
+      return { ok: true };
+    });
+    return json_(out);
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
 }
 
-/* ---------- 시트 → 앱 (연결 테스트, 기록 받아가기) ---------- */
+/* ---------- 예전 버전 앱이 쓰던 주소 방식 (비밀번호를 정하기 전까지만 동작) ---------- */
 function doGet(e) {
   const p = e.parameter || {};
-  if (p.token !== TOKEN) return json_({ ok: false, error: '비밀값이 맞지 않습니다' });
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (p.action === 'pull') return json_({ ok: true, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss), visits: readVisits_(ss), pin: readPin_() });
+  if (!legacyToken_(p.token)) return json_({ ok: false, error: prop_('ADMIN_PASSWORD') ? '앱을 새로고침하고 비밀번호로 로그인해 주세요' : '비밀값이 맞지 않습니다' });
+  if (p.action === 'pull') return json_(pull_());
   if (p.action === 'pin') return json_({ ok: true, pin: readPin_() });
-  return json_({ ok: true, sheet: ss.getName() });
+  return json_({ ok: true, sheet: SpreadsheetApp.getActiveSpreadsheet().getName() });
 }
 
-/* ---------- 관리자 PIN (모든 기기 공용) ----------
- * 시트 탭이 아니라 스크립트 속성에 저장 (시트를 공유받은 사람에게도 안 보임)
- * 숫자 PIN 자체가 아니라 앱이 만든 확인값(해시)만 저장. 더 최근에 바꾼 것이 이김 */
+/* 시트 → 앱. rev가 그대로면 바뀐 것이 없다는 답만 (읽기 전에 표시를 먼저 읽어야 빠지는 것이 없음) */
+function pull_(rev) {
+  const now = prop_('REV') || '';
+  if (rev && rev === now) return { ok: true, rev: now, same: true };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return { ok: true, rev: now, students: readStudents_(ss), sessions: readSessions_(ss), curriculum: readCurriculum_(ss), schedule: readSchedule_(ss), visits: readVisits_(ss), pin: readPin_() };
+}
+
+function locked_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/* ---------- 로그인 ----------
+ * 비밀번호는 그대로 저장하지 않고 확인값만 '스크립트 속성'에 저장 (시트를 공유받은 사람에게도 안 보임)
+ * 출입증 = 만료시각.세대.임의값.서명 — 비밀번호를 바꾸면 세대(EPOCH)가 올라가서 예전 출입증은 모두 못 씀 */
+const API_VERSION = 2;
+const NEED_LOGIN = { ok: false, code: 'login', error: '다시 로그인해 주세요' };
+const MIN_PASSWORD = 4;                  // 비밀번호 최소 글자 수. 개발 중이라 PIN(숫자 4자리)도 허용 — 실제로 쓰기 전에 10으로 올리기
+const MAX_FAILS = 10;                    // 이만큼 틀리면
+const LOCK_MS = 5 * 60 * 1000;           // 이 시간 동안 로그인을 막음 (계속 찍어 보는 것 방지)
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function setProp_(k, v) { PropertiesService.getScriptProperties().setProperty(k, v); }
+function sign_(text, key) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(text, key, Utilities.Charset.UTF_8));
+}
+function same_(a, b) {
+  a = String(a); b = String(b);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+function passwordHash_(password, salt) {
+  let h = salt;
+  for (let i = 0; i < 300; i++) h = sign_(h + password, salt);
+  return h;
+}
+function tokenReady_() { return TOKEN.length >= 8 && TOKEN.indexOf('여기에') < 0; }   // 자리표시 그대로면 못 쓰게
+function legacyToken_(token) { return !prop_('ADMIN_PASSWORD') && TOKEN.indexOf('여기에') < 0 && same_(token, TOKEN); }
+
+function allowed_(data) {
+  if (!data.pass) return legacyToken_(data.token);
+  const p = String(data.pass).split('.');
+  const secret = prop_('SESSION_SECRET');
+  return p.length === 4 && !!secret && same_(p[3], sign_(p.slice(0, 3).join('.'), secret))
+    && Number(p[0]) > Date.now() && p[1] === String(prop_('EPOCH') || 0);
+}
+function newSession_(remember) {
+  if (!prop_('SESSION_SECRET')) setProp_('SESSION_SECRET', Utilities.getUuid() + Utilities.getUuid());
+  const exp = Date.now() + (remember ? 30 * DAY_MS : DAY_MS / 2);
+  const body = [exp, prop_('EPOCH') || 0, Utilities.getUuid()].join('.');
+  return { ok: true, pass: body + '.' + sign_(body, prop_('SESSION_SECRET')), exp: exp };
+}
+
+/* 틀린 횟수 세기. check()가 참이면 통과(null), 아니면 앱에 보낼 오류 */
+function guard_(check, wrong) {
+  const f = JSON.parse(prop_('LOGIN_FAILS') || '{"n":0,"until":0}');
+  if (f.until > Date.now()) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠시 막혔어요. ' + Math.ceil((f.until - Date.now()) / 60000) + '분 뒤에 다시 해 주세요' };
+  if (check()) { if (f.n) setProp_('LOGIN_FAILS', '{"n":0,"until":0}'); return null; }
+  f.n++;
+  setProp_('LOGIN_FAILS', JSON.stringify(f.n >= MAX_FAILS ? { n: 0, until: Date.now() + LOCK_MS } : { n: f.n, until: 0 }));
+  return { ok: false, code: 'wrong', error: wrong };
+}
+function passwordOk_(password) {
+  const saved = JSON.parse(prop_('ADMIN_PASSWORD') || 'null');
+  return !!saved && same_(passwordHash_(String(password || ''), saved.salt), saved.hash);
+}
+function savePassword_(password) {
+  password = String(password || '');
+  if (password.length < MIN_PASSWORD || password.length > 100) return { ok: false, error: '비밀번호는 ' + MIN_PASSWORD + '자 이상이어야 해요' };
+  if (MIN_PASSWORD >= 10 && /^\d+$/.test(password)) return { ok: false, error: '숫자로만 된 비밀번호는 쓸 수 없어요' };
+  const salt = Utilities.getUuid();
+  setProp_('ADMIN_PASSWORD', JSON.stringify({ salt: salt, hash: passwordHash_(password, salt) }));
+  setProp_('EPOCH', String(Number(prop_('EPOCH') || 0) + 1));   // 다른 기기는 모두 다시 로그인
+  PropertiesService.getScriptProperties().deleteProperty('ADMIN_PIN');
+  return null;
+}
+
+function login_(data) {
+  if (!prop_('ADMIN_PASSWORD')) return { ok: false, code: 'setup', error: '아직 비밀번호를 정하지 않았어요' };
+  return guard_(() => passwordOk_(data.password), '비밀번호가 달라요') || newSession_(data.remember);
+}
+/* 처음 정하기 · 잊었을 때: 비밀값(TOKEN)을 아는 사람만 */
+function setPassword_(data) {
+  if (!tokenReady_()) return { ok: false, error: 'Code.gs의 TOKEN을 8자 이상의 나만 아는 값으로 바꾸고 새 버전으로 배포해 주세요' };
+  return guard_(() => same_(data.token, TOKEN), '비밀값이 맞지 않아요') || savePassword_(data.next) || newSession_(data.remember);
+}
+function changePassword_(data) {
+  return guard_(() => passwordOk_(data.password), '지금 비밀번호가 달라요') || savePassword_(data.next) || newSession_(data.remember);
+}
+
+/* ---------- 예전 버전 앱의 공용 PIN (비밀번호를 정하면 지워짐) ---------- */
 function readPin_() {
   const raw = PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');
   if (!raw) return null;
@@ -94,7 +192,7 @@ function upsertStudent_(ss, data) {
   const sh = table_(ss, SHEET_STUDENTS, STUDENT_HEADERS, 2);
   const row = [s.id, s.name, s.birthYear || '', s.consent ? '동의' : '미동의', day_(s.createdAt),
     sum.currentWeek || '', sum.nextTodo || '', sum.progress || '', day_(sum.lastVisit), s.updatedAt || '', JSON.stringify(s)];
-  upsert_(sh, row);
+  if (!newerInSheet_(sh, s.id, 9, s.updatedAt)) upsert_(sh, row);   // 다른 기기에서 더 최근에 고쳤으면 그대로 둠
   if (data.surveyRow) upsertRaw_(ss, data.surveyRow);
 }
 
@@ -174,19 +272,17 @@ function readCurriculum_(ss) {
 
 /* ---------- 예약표 ---------- */
 function saveSchedule_(ss, data) {
-  const bk = table_(ss, SHEET_BOOKINGS, BOOKING_HEADERS, 2);
-  (data.bookings || []).forEach((b) => {
-    if (newerInSheet_(bk, b.id, 9, b.updatedAt)) return;   // 다른 기기에서 더 최근에 고쳤으면 그대로 둠
+  const bookings = (data.bookings || []).map((b) => {
     const d = b.display || {};
     const { display, ...raw } = b;
-    upsert_(bk, [b.id, b.date, d.weekday || '', b.time || '', b.end || '', d.people || '', b.what || '', b.memo || '',
-      b.deleted ? '삭제' : b.canceled ? '취소' : '', b.updatedAt || '', JSON.stringify(raw)]);
+    return [b.id, b.date, d.weekday || '', b.time || '', b.end || '', d.people || '', b.what || '', b.memo || '',
+      b.deleted ? '삭제' : b.canceled ? '취소' : '', b.updatedAt || '', JSON.stringify(raw)];
   });
-  const bl = table_(ss, SHEET_BLOCKS, BLOCK_HEADERS, 2);
-  (data.blocks || []).forEach((b) => {
-    if (newerInSheet_(bl, b.id, 4, b.updatedAt)) return;
-    upsert_(bl, [b.id, b.date, b.reason || '', b.deleted ? '풀림' : b.holiday ? '공휴일' : '막음', b.updatedAt || '']);
+  bulkUpsert_(table_(ss, SHEET_BOOKINGS, BOOKING_HEADERS, 2), bookings, 9);
+  const blocks = (data.blocks || []).map((b) => {
+    return [b.id, b.date, b.reason || '', b.deleted ? '풀림' : b.holiday ? '공휴일' : '막음', b.updatedAt || ''];
   });
+  bulkUpsert_(table_(ss, SHEET_BLOCKS, BLOCK_HEADERS, 2), blocks, 4);
 }
 function newerInSheet_(sh, id, col, updatedAt) {
   const at = findRow_(sh, id);
@@ -212,14 +308,13 @@ function readSchedule_(ss) {
 
 /* ---------- 방문 기록 ---------- */
 function saveVisits_(ss, data) {
-  const sh = table_(ss, SHEET_VISITS, VISIT_HEADERS, 2);
-  (data.visits || []).forEach((v) => {
-    if (newerInSheet_(sh, v.id, 12, v.updatedAt)) return;
+  const rows = (data.visits || []).map((v) => {
     const d = v.display || {};
     const { display, ...raw } = v;
-    upsert_(sh, [v.id, v.date, d.weekday || '', d.time || v.time || '', v.dong || '', v.gender || '', d.name || v.name || '', v.age || '',
-      v.what || '', v.reserved ? '예약' : '', v.note || '', v.deleted ? '삭제' : '', v.updatedAt || '', JSON.stringify(raw)]);
+    return [v.id, v.date, d.weekday || '', d.time || v.time || '', v.dong || '', v.gender || '', d.name || v.name || '', v.age || '',
+      v.what || '', v.reserved ? '예약' : '', v.note || '', v.deleted ? '삭제' : '', v.updatedAt || '', JSON.stringify(raw)];
   });
+  bulkUpsert_(table_(ss, SHEET_VISITS, VISIT_HEADERS, 2), rows, 12);
 }
 function readVisits_(ss) {
   const sh = ss.getSheetByName(SHEET_VISITS);
@@ -361,6 +456,32 @@ function upsert_(sh, values) {
   const at = findRow_(sh, values[0]);
   if (at > 0) sh.getRange(at, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
+}
+/* 여러 줄을 한꺼번에 저장 (한 줄씩 쓰면 수천 건에 수십 분이 걸림)
+ * - 같은 ID가 있으면 더 최근 것일 때만 덮어쓰고, 없으면 아래에 한 번에 추가
+ * - updatedCol: 수정시각 칸 위치 (0부터) */
+function bulkUpsert_(sh, rows, updatedCol) {
+  if (!rows.length) return;
+  const n = sh.getLastRow() - 1;
+  const col = (c) => (n > 0 ? sh.getRange(2, c, n, 1).getDisplayValues().map((r) => r[0]) : []);
+  const ids = col(1), times = col(updatedCol + 1);
+  const at = {};
+  ids.forEach((id, i) => { at[id] = i; });
+  const adds = [];
+  rows.forEach((values) => {
+    const id = String(values[0]), time = String(values[updatedCol] || ''), row = values.map(text_);
+    if (at[id] === undefined) { at[id] = n + adds.length; adds.push(row); times.push(time); return; }
+    const i = at[id];
+    if (time && String(times[i]) >= time) return;      // 시트에 같은 것이나 더 최근 것이 있음
+    times[i] = time;
+    if (i >= n) adds[i - n] = row;
+    else sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  });
+  if (!adds.length) return;
+  const start = Math.max(n, 0) + 2;
+  const lack = start + adds.length - 1 - sh.getMaxRows();
+  if (lack > 0) sh.insertRowsAfter(sh.getMaxRows(), lack + 200);
+  sh.getRange(start, 1, adds.length, adds[0].length).setValues(adds);
 }
 function findRow_(sh, id) {
   if (sh.getLastRow() < 2) return -1;
