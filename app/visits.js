@@ -121,8 +121,12 @@ function autoVisitFromLesson(student, session) {
 /* ---------- 시트 연동 ---------- */
 function visitsPendingCount() { return loadVisits().filter((v) => !v.synced && !v.test).length; }
 async function pushVisits() {
-  const send = loadVisits().filter((v) => !v.synced && !v.test);
-  if (!send.length) return 0;
+  const todo = loadVisits().filter((v) => !v.synced && !v.test);
+  let n = 0;
+  for (let i = 0; i < todo.length; i += SYNC_CHUNK) n += await pushVisitsChunk(todo.slice(i, i + SYNC_CHUNK));
+  return n;
+}
+async function pushVisitsChunk(send) {
   await sheetPost({
     action: "saveVisits",
     visits: send.map(({ synced, ...v }) => ({ ...v, display: { weekday: WEEKDAY[dow(v.date)], time: ampm(v.time), name: visitName(v) } })),

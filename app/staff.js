@@ -581,6 +581,12 @@ function renderStaffSettings() {
         ${nTest ? `<button class="s-btn danger" id="sample-del">지우기</button>` : ""}
       </div>
 
+      <h2>예전 기록 불러오기</h2>
+      <p class="s-sub">예전 예약·방문 기록을 앱 양식으로 바꾼 파일(.json)을 넣어요. 이미 있는 기록은 건너뛰어요. <b>한 기기에서만</b> 하면 시트로 다른 기기에도 들어가요.</p>
+      <input id="imp-file" type="file" accept=".json,application/json" aria-label="불러올 기록 파일">
+      <p class="s-msg" id="imp-msg" role="status"></p>
+      <div class="s-row-btns"><button class="s-btn primary" id="imp-ok" hidden>기록 넣기</button></div>
+
       <h2>내려받기</h2>
       <div class="s-row-btns"><button class="s-btn" id="csv">엑셀(CSV) 내려받기</button></div>
 
@@ -645,6 +651,7 @@ function renderStaffSettings() {
     renderStaffSettings();
   };
   document.getElementById("csv").onclick = downloadCsvs;
+  bindImport();
   document.getElementById("pin").onclick = async () => {
     const $m = document.getElementById("pin-msg");
     const val = (id) => document.getElementById(id).value.trim();
@@ -664,6 +671,80 @@ function renderStaffSettings() {
     } catch {
       $m.textContent = "✓ 이 기기는 바뀌었어요. 인터넷이 연결되면 시트에도 알려요";
     }
+  };
+}
+
+/* =========================================================
+ * 예전 기록 불러오기 (.json 파일) — 예약 · 막은 날 · 방문 기록
+ * 파일 모양: { app: "digital-eforest", kind: "records", bookings: [], blocks: [], visits: [] } (각 항목은 앱 저장 모양 그대로)
+ *  - 이미 있는 것(같은 id, 또는 같은 날·시간·이름)은 건너뜀 → 같은 파일을 두 번 넣어도 안 늘어남
+ *  - 실제 명단이 든 파일은 저장소에 넣지 말 것
+ * ========================================================= */
+function planImport(data) {
+  if (!data || data.app !== "digital-eforest" || data.kind !== "records") throw new Error("디지털 e숲 기록 파일이 아니에요");
+  const okId = (x) => /^[\w-]{3,60}$/.test(x.id || "");
+  const okDate = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date || "") && ymd(parseDay(x.date)) === x.date;
+  const okTime = (t) => !t || /^\d{2}:\d{2}$/.test(t);
+  const str = (s) => (s == null ? "" : String(s));
+  const squash = (s) => str(s).replace(/\s/g, "");
+  const out = { bookings: [], blocks: [], visits: [], skipped: 0, bad: 0 };
+  const take = (kind, list, have, keyOf, clean) => {
+    const ids = new Set(have.map((x) => x.id)), keys = new Set(have.filter((x) => !x.deleted && !x.test).map(keyOf));
+    (Array.isArray(list) ? list : []).forEach((x) => {
+      if (!x || !okId(x) || !okDate(x) || !okTime(x.time) || !okTime(x.end)) { out.bad++; return; }
+      const v = { ...clean(x), id: x.id, date: x.date, updatedAt: str(x.updatedAt) || nowIso(), synced: false };
+      if (ids.has(v.id) || keys.has(keyOf(v))) { out.skipped++; return; }
+      ids.add(v.id); out[kind].push(v);
+    });
+  };
+  const s = loadSched();
+  take("bookings", data.bookings, s.bookings,
+    (b) => `${b.date}|${b.time}|${squash((b.people || []).map((p) => p.name).join(",") || b.what)}`,
+    (b) => ({ time: str(b.time), end: str(b.end), people: (Array.isArray(b.people) ? b.people : []).map((p) => ({ name: str(p.name) })).filter((p) => p.name),
+      what: str(b.what), memo: str(b.memo), canceled: !!b.canceled }));
+  take("blocks", (Array.isArray(data.blocks) ? data.blocks : []).map((b) => ({ ...b, id: `blk_${b && b.date}` })), s.blocks, (b) => b.date,
+    (b) => ({ reason: str(b.reason), holiday: !!b.holiday, deleted: false }));
+  take("visits", data.visits, loadVisits(), (v) => `${v.date}|${v.time}|${squash(v.name) || v.id}`,
+    (v) => ({ time: str(v.time), name: str(v.name), extra: +v.extra || 0, gender: str(v.gender), age: str(v.age), dong: str(v.dong),
+      what: str(v.what), reserved: !!v.reserved, note: str(v.note) }));
+  return out;
+}
+function applyImport(plan) {
+  const s = loadSched();
+  s.bookings.push(...plan.bookings); s.blocks.push(...plan.blocks);
+  saveSched(s);
+  if (plan.visits.length) saveVisits([...loadVisits(), ...plan.visits]);
+}
+function bindImport() {
+  const $f = document.getElementById("imp-file"), $m = document.getElementById("imp-msg"), $ok = document.getElementById("imp-ok");
+  let plan = null;
+  $f.onchange = async () => {
+    plan = null; $ok.hidden = true;
+    const file = $f.files[0];
+    if (!file) return ($m.textContent = "");
+    try {
+      const p = planImport(JSON.parse(await file.text()));
+      const dates = [...p.bookings, ...p.visits].map((x) => x.date).sort();
+      const n = p.bookings.length + p.blocks.length + p.visits.length;
+      $m.textContent = (n ? `넣을 기록: 예약 ${p.bookings.length}건 · 방문 기록 ${p.visits.length}건 · 쉬는 날 ${p.blocks.length}일` : "새로 넣을 기록이 없어요")
+        + (dates.length ? ` (${dates[0]} ~ ${dates[dates.length - 1]})` : "")
+        + (p.skipped ? ` · 이미 있어서 건너뜀 ${p.skipped}건` : "") + (p.bad ? ` · ⚠ 못 읽음 ${p.bad}건` : "");
+      if (n) { plan = p; $ok.hidden = false; }
+    } catch (e) {
+      $m.textContent = `⚠ 불러올 수 없는 파일이에요 — ${e instanceof SyntaxError ? "파일 내용이 깨졌거나 다른 파일이에요" : e.message}`;
+    }
+  };
+  $ok.onclick = async () => {
+    if (!plan) return;
+    const p = plan; plan = null; $ok.hidden = true;
+    try { applyImport(p); } catch { return ($m.textContent = "⚠ 저장하지 못했어요. 기기 저장 공간이 부족할 수 있어요"); }
+    $f.value = "";
+    const done = `✓ 넣었어요 — 예약 ${p.bookings.length}건 · 방문 기록 ${p.visits.length}건 · 쉬는 날 ${p.blocks.length}일`;
+    if (!sheetEnabled()) return ($m.textContent = `${done} (이 기기에만. 시트를 연결하면 다른 기기에도 들어가요)`);
+    $m.textContent = `${done}. 시트로 보내는 중이에요. 많으면 10분 넘게 걸려요. 이 화면을 닫지 마세요…`;
+    const r = await syncNow();
+    if (!$m.isConnected) return afterSync(r);
+    $m.textContent = r.error ? `${done}. ⚠ 시트로 다 못 보냈어요 (남은 기록 ${pendingCount()}건). 앱을 다시 열면 이어서 보내요: ${r.error}` : `${done}. 시트에도 다 들어갔어요`;
   };
 }
 
