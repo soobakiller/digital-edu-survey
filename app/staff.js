@@ -33,7 +33,7 @@ const sessionText = (s, c) => c.checked
 const NAV = [
   ["home", "👥 어르신 · 설문", () => renderStaffHome(), "👥 어르신"],
   ["edu", "🎓 교육 · 예약", () => openEdu(), "🎓 교육"],
-  ["visits", "📋 방문 기록", () => renderVisits(), "📋 방문"],
+  ["visits", "📋 방문 기록", () => openVisits(), "📋 방문"],
   ["settings", "⚙️ 설정", () => renderStaffSettings(), "⚙️"],
 ];   // 4번째 = 좁은 화면(휴대폰)에서 보이는 짧은 이름
 /* 🎓 교육 · 예약 안의 작은 탭 */
@@ -42,7 +42,8 @@ const EDU_SUBS = [
   ["stats", "📊 통계", () => renderStats()],
   ["curriculum", "📚 교육 내용", () => renderCurriculum()],
 ];
-const NAV_PARENT = { survey: "home", schedule: "edu", stats: "edu", curriculum: "edu" };
+const NAV_PARENT = { survey: "home", schedule: "edu", stats: "edu", curriculum: "edu", people: "visits" };
+const NAV_SUBS = () => ({ edu: EDU_SUBS, visits: VISIT_SUBS });
 let eduSub = "schedule";                 // 교육 · 예약을 누르면 마지막에 보던 작은 탭으로
 function openEdu() { (EDU_SUBS.find(([k]) => k === eduSub) || EDU_SUBS[0])[2](); }
 const surveyInProgress = () => !!(survey && (survey.name || Object.keys(survey.answers).length));
@@ -53,14 +54,14 @@ function staffNav(active) {
   const dot = (k) => (k === "home" && active !== "survey" && surveyInProgress() ? ` <i class="s-dot" title="작성 중인 설문"></i>` : "");
   return `<nav class="s-nav">${NAV.map(([k, label, , short]) => `<button class="${k === top ? "on" : ""}" data-nav="${k}" title="${label}"><span class="nl">${label}</span><span class="ns">${short}</span>${dot(k)}</button>`).join("")}
     <button class="s-lock" data-nav="lock" title="로그아웃" aria-label="로그아웃">🔒</button></nav>
-    ${top === "edu" ? `<nav class="s-subnav">${EDU_SUBS.map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-sub="${k}">${label}</button>`).join("")}</nav>` : ""}`;
+    ${NAV_SUBS()[top] ? `<nav class="s-subnav">${NAV_SUBS()[top].map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-sub="${k}">${label}</button>`).join("")}</nav>` : ""}`;
 }
 function bindNav() {
   document.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => {
     if (b.dataset.nav === "lock") return lockStaff();
     NAV.find(([k]) => k === b.dataset.nav)[2]();
   }));
-  document.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => EDU_SUBS.find(([k]) => k === b.dataset.sub)[2]()));
+  document.querySelectorAll("[data-sub]").forEach((b) => (b.onclick = () => [...EDU_SUBS, ...VISIT_SUBS].find(([k]) => k === b.dataset.sub)[2]()));
 }
 
 /* 동기화가 끝나면 보고 있던 화면을 새로 그림 (입력 중인 화면은 그대로) */
@@ -74,7 +75,8 @@ function afterSync(r) {
   if (v.dataset.view === "student") renderStudent(v.dataset.id);
   if (v.dataset.view === "curriculum" && !document.getElementById("edit")) renderCurriculum();
   if (v.dataset.view === "schedule" && document.activeElement?.id !== "sq") renderSchedule();
-  if (v.dataset.view === "visits" && document.activeElement?.id !== "vq") renderVisits();
+  if (v.dataset.view === "visits" && !["vq", "vn"].includes(document.activeElement?.id)) { const at = window.scrollY; renderVisits(); window.scrollTo(0, at); }
+  if (v.dataset.view === "people" && document.activeElement?.id !== "pq") renderPeople();
   if (v.dataset.view === "stats") renderStats();
 }
 

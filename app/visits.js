@@ -165,33 +165,69 @@ function mergeVisits(remote) {
 }
 
 /* =========================================================
- * 화면: 이번 달 방문 기록
+ * 화면: 📋 방문 기록 — 들어가면 오늘 것만. 지난 기록은 '펼쳐보기'를 눌러야 나옴
  * ========================================================= */
 let visitMonth = null;
 let visitQuery = "";
-let visitSumOpen = false;     // 이번 달 요약 펼침 (기본은 한 줄로 접어 둠)
+let visitPastOpen = false;    // 지난 기록 펼침
+let visitQuick = null;        // 빠른 기록에서 고른 분 { name, student?, gender, age, dong, extra, booking? }
+let visitJustSaved = null;    // 방금 빠른 기록으로 저장한 방문 id (취소·메모용)
+const VISIT_SUBS = [
+  ["visits", "📋 오늘 기록", () => openVisits()],
+  ["people", "🔍 이용자 조회", () => renderPeople()],
+];
+/* 메뉴로 들어올 때는 늘 간단한 처음 모습으로 */
+function openVisits() { visitPastOpen = false; visitQuick = null; visitJustSaved = null; visitQuery = ""; visitMonth = null; renderVisits(); }
 
-function renderVisits() {
-  if (!staffUnlocked) return openStaff();
-  stopSpeak();
-  if (!visitMonth) visitMonth = todayStr().slice(0, 7);
-  const [y, m] = visitMonth.split("-").map(Number);
-  const all = visitsInMonth(visitMonth);
+/* 빠른 기록: 고른 분의 지난 정보를 채움. 오늘 예약이 있으면 그 예약과 이어 줌 */
+function pickQuickVisitor(x) {
+  const p = { name: x.name, studentId: x.student && x.student.id };
+  const prev = lastVisitByName(x.name);
+  const booking = bookingsOn(todayStr()).find((b) => !b.canceled && (b.people || []).length === 1 && samePerson(p, b.people[0]) && !visitOfBooking(b));
+  visitQuick = {
+    name: x.name, student: x.student, extra: 0, booking,
+    gender: prev ? prev.gender || "" : "", dong: prev ? prev.dong || "" : "",
+    age: (x.student && x.student.birthYear ? ageOfYear(x.student.birthYear) : "") || (prev ? prev.age || "" : ""),
+    last: prev ? (prev.what || "").replace(/\(예약\)$/, "") : "",
+  };
+  visitQuick.known = !!(visitQuick.gender && visitQuick.age && visitQuick.dong);
+  visitJustSaved = null;
+}
+function quickVisitData(what) {
+  const k = visitQuick, b = k.booking;
+  const v = { date: todayStr(), time: b ? b.time : nowTime10(), name: k.name, extra: k.extra, gender: k.gender, age: k.age, dong: k.dong, what, reserved: !!b, note: "" };
+  if (b) v.bookingId = b.id;
+  if (k.student) v.studentId = k.student.id;
+  if ((k.student && k.student.test) || (b && b.test)) v.test = true;
+  return v;
+}
 
-  // 이번 달 요약
-  const people = all.reduce((n, v) => n + headCount(v), 0);
-  const tally = (key) => { const c = {}; all.forEach((v) => { const k = v[key] || "미기록"; c[k] = (c[k] || 0) + 1; }); return c; };
-  const gender = tally("gender"), age = tally("age"), dong = tally("dong"), what = tally("what");
-  const top = (c, n = 4) => Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n);
-  const maxAge = Math.max(1, ...AGE_GROUPS.map((a) => age[a] || 0));
+function quickHtml(todays) {
+  if (visitQuick) {
+    const k = visitQuick, chips = (list, key, cur) => `<div class="c-presets">${list.map((x) => `<button type="button" class="${cur === x ? "on" : ""}" data-q${key}="${esc(x)}">${esc(x)}</button>`).join("")}</div>`;
+    const again = todays.find((v) => samePerson({ name: k.name, studentId: k.student && k.student.id }, { name: v.name, studentId: v.studentId }));
+    const whats = [...new Set([k.booking ? whatOfBooking(k.booking.what) : "", k.last, ...VISIT_WHAT].filter(Boolean))];
+    return `
+      <div class="vq-who"><b>${esc(k.name)}</b>님 <span>${esc([k.gender, k.age, k.dong].filter(Boolean).join(" · ") || "처음 오신 분")}${k.booking ? ` · 오늘 ${fmtTime(k.booking.time)} 예약` : ""}</span>
+        <button class="s-link" id="vq-cancel">다른 분</button></div>
+      ${again ? `<p class="s-sub">오늘 ${ampm(again.time)}에 이미 기록이 있어요 (${esc(again.what || "내용 없음")}). 또 오셨으면 그대로 남기세요.</p>` : ""}
+      ${k.known ? "" : `<div class="vq-new">${chips(["여", "남"], "g", k.gender)}${chips(AGE_GROUPS, "age", k.age)}${chips([...new Set([...recentDongs(), k.dong].filter(Boolean))], "dong", k.dong)}</div>`}
+      <div class="vq-extra"><span>같이 오신 분</span><span class="v-extra"><button type="button" id="vq-minus">−</button><b>${k.extra}</b><button type="button" id="vq-plus">＋</button> 명</span></div>
+      <div class="v-q">무엇을 하셨나요? <small>누르면 바로 저장돼요</small></div>
+      <div class="c-presets vq-what">${whats.map((w) => `<button type="button" data-qwhat="${esc(w)}">${esc(w)}${w === k.last ? ` <small>지난번</small>` : ""}</button>`).join("")}
+        <button type="button" class="more" id="vq-more">✏️ 직접 적기 · 메모</button></div>`;
+  }
+  const saved = visitJustSaved && todays.find((v) => v.id === visitJustSaved);
+  return `
+    ${saved ? `<div class="vq-saved" role="status">✓ <b>${esc(visitName(saved))}</b> · ${esc(saved.what)} 저장했어요
+      <button class="s-link" id="vq-memo">메모 적기</button><button class="s-link del" id="vq-undo">취소</button></div>` : ""}
+    <div class="v-q">누가 오셨나요?</div>
+    <input id="vn" type="text" autocomplete="off" placeholder="이름을 치세요">
+    <div class="c-sugg" id="vn-sugg"></div>
+    <button class="s-link vq-noname" id="vq-noname">이름을 모르거나 여러 분이 같이 오셨어요</button>`;
+}
 
-
-  const today = todayStr();
-  // 오늘 예약 중 아직 방문 기록이 없는 분 수 (＋ 방문 기록 버튼에 표시)
-  const waiting = visitMonth === today.slice(0, 7)
-    ? bookingsOn(today).filter((b) => !b.canceled && !b.noShow && (b.people || []).length && !visitOfBooking(b)).length : 0;
-
-  const row = (v) => `
+const visitRow = (v) => `
     <button class="v-row ${v.test ? "test" : ""}" data-v="${v.id}">
       <span class="v-time">${ampm(v.time)}</span>
       <span class="v-name">${esc(visitName(v))}${v.reserved ? ` <i class="v-res">예약</i>` : ""}</span>
@@ -201,57 +237,109 @@ function renderVisits() {
       <span class="v-what">${esc(v.what || "")}</span>
       <span class="v-note">${esc(v.note || "")}</span>
     </button>`;
+/* 오늘 것은 꼭 필요한 것만: 시간 · 이름 · 한 일 */
+const visitRowShort = (v) => `
+    <button class="v-short ${v.test ? "test" : ""}" data-v="${v.id}"><span class="v-time">${ampm(v.time)}</span><b>${esc(visitName(v))}</b><span class="v-what">${esc(v.what || "")}</span>${v.note ? `<i title="메모 있음">📝</i>` : ""}</button>`;
+
+function renderVisits() {
+  if (!staffUnlocked) return openStaff();
+  stopSpeak();
+  const today = todayStr();
+  if (!visitMonth) visitMonth = today.slice(0, 7);
+  const [y, m] = visitMonth.split("-").map(Number);
+  const todays = visitsInMonth(today.slice(0, 7)).filter((v) => v.date === today).reverse();
+  const waiting = bookingsOn(today).filter((b) => !b.canceled && (b.people || []).length && attendanceOf(b) === "");
+  const past = visitPastOpen ? visitsInMonth(visitMonth).filter((v) => v.date !== today) : [];
 
   $app.innerHTML = `
     <section class="staff v-page" data-view="visits">
       ${staffNav("visits")}
-      <div class="s-head">
+      <div class="vq" id="vq-box">${quickHtml(todays)}</div>
+
+      ${waiting.length ? `<h2 class="v-h">📅 오늘 예약 <small>오셨으면 참석을 누르세요</small></h2>
+      <div class="c-list">${waiting.map((b) => `<div class="c-row"><span class="t">${fmtTime(b.time)}</span><span class="w"><b>${esc(b.people.map((p) => p.name).join(", "))}</b>님 ${esc(b.what || "")}</span>
+        <span class="att"><button class="in" data-came="${b.id}">✓ 참석</button><button class="no" data-noshow="${b.id}">✗ 미참</button></span></div>`).join("")}</div>` : ""}
+
+      <h2 class="v-h">오늘 오신 분 <small>${dayLabel(today)} · ${todays.length}건 · ${todays.reduce((n, v) => n + headCount(v), 0)}명</small></h2>
+      ${todays.length ? `<div class="v-list">${todays.map(visitRowShort).join("")}</div>` : `<div class="s-empty v-none">아직 없어요</div>`}
+
+      <button class="s-btn v-pastbtn" id="past" aria-expanded="${visitPastOpen}">${visitPastOpen ? "지난 기록 접기 ▴" : "지난 기록 펼쳐보기 ▾"}</button>
+      ${visitPastOpen ? `
+      <div class="s-head v-pasthead">
         <div class="c-month" style="margin-left:0">
           <button class="s-icon" id="prev" title="지난달">‹</button>
           <b>${y}년 ${m}월</b>
           <button class="s-icon" id="next" title="다음 달">›</button>
-          ${visitMonth !== todayStr().slice(0, 7) ? `<button class="s-link" id="thism">이번 달</button>` : ""}
+          ${visitMonth !== today.slice(0, 7) ? `<button class="s-link" id="thism">이번 달</button>` : ""}
         </div>
-        <button class="s-btn" id="csv" style="margin-left:auto">엑셀 받기</button>
-        <button class="s-btn primary" id="add">＋ 방문 기록${waiting ? ` <i class="v-badge" title="오늘 예약 중 아직 기록 안 한 분">${waiting}</i>` : ""}</button>
+        <button class="s-btn" id="add" style="margin-left:auto">＋ 지난 날짜로 기록</button>
+        <button class="s-btn" id="csv">엑셀 받기</button>
       </div>
-      <p class="s-sub v-tip">💡 어르신 화면에서 <b>오늘 수업 기록</b>을 저장하면 방문 기록은 자동으로 남아요. 수업 없이 오신 분만 여기서 적어 주세요.</p>
-
-      <details class="v-sumbox" ${visitSumOpen ? "open" : ""}>
-        <summary>📊 ${m}월 요약 <b>${all.length}건 · ${people}명</b> <span>여 ${gender["여"] || 0} · 남 ${gender["남"] || 0}${top(dong, 1).length ? ` · ${esc(top(dong, 1)[0][0])} 최다` : ""}</span> <small>${visitSumOpen ? "접기" : "자세히"}</small></summary>
-      <div class="v-sum">
-        <div class="v-card big"><small>방문</small><b>${all.length}</b>건 · <b>${people}</b>명</div>
-        <div class="v-card"><small>성별</small>여 <b>${gender["여"] || 0}</b> · 남 <b>${gender["남"] || 0}</b></div>
-        <div class="v-card wide"><small>연령대</small>
-          <div class="v-bars">${AGE_GROUPS.map((a) => `<div title="${a} ${age[a] || 0}건"><i style="height:${((age[a] || 0) / maxAge) * 100}%"></i><span>${a.replace("대", "")}</span><em>${age[a] || ""}</em></div>`).join("")}</div>
-        </div>
-        <div class="v-card"><small>많이 온 동네</small>${top(dong, 3).map(([k, n]) => `<div>${esc(k)} <b>${n}</b></div>`).join("") || "—"}</div>
-        <div class="v-card"><small>진행 내용</small>${top(what, 4).map(([k, n]) => `<div>${esc(k)} <b>${n}</b></div>`).join("") || "—"}</div>
-      </div>
-      </details>
-
-      <input id="vq" type="search" autocomplete="off" placeholder="🔍 이름·동네·내용으로 찾기" value="${esc(visitQuery)}">
-      <div id="v-body">${visitListHtml(all, row)}</div>
+      <input id="vq" type="search" autocomplete="off" placeholder="🔍 이 달에서 이름·동네·내용으로 찾기" value="${esc(visitQuery)}">
+      <div id="v-body">${visitListHtml(past, visitRow)}</div>` : ""}
     </section>`;
 
   bindNav();
-  const go = (d) => { const x = new Date(y, m - 1 + d, 1); visitMonth = ymd(x).slice(0, 7); renderVisits(); };
-  document.getElementById("prev").onclick = () => go(-1);
-  document.getElementById("next").onclick = () => go(1);
-  const $t = document.getElementById("thism");
-  if ($t) $t.onclick = () => { visitMonth = today.slice(0, 7); renderVisits(); };
-  const dayForNew = visitMonth === today.slice(0, 7) ? today : `${visitMonth}-01`;
-  document.getElementById("add").onclick = () => renderVisitForm(null, dayForNew);
-  document.getElementById("csv").onclick = () => downloadVisitsCsv(visitMonth);
-  const $sum = document.querySelector(".v-sumbox");
-  $sum.ontoggle = () => { visitSumOpen = $sum.open; $sum.querySelector("summary small").textContent = $sum.open ? "접기" : "자세히"; };
-  // 목록 부분 (찾기 때마다 이것만 다시 그림)
-  const bindBody = () => {
-    document.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.v)));
+  const $ = (id) => document.getElementById(id);
+  const sync = () => { if (sheetEnabled()) syncNow().then(afterSync); };
+  const bindRows = () => document.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.v)));
+  bindRows();
+  bindQuick(todays, sync);
+
+  document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => {
+    markAttended(loadSched().bookings.find((x) => x.id === b.dataset.came));
+    toast("참석 — 방문 기록에 남겼어요"); renderVisits(); sync();
+  }));
+  document.querySelectorAll("[data-noshow]").forEach((b) => (b.onclick = () => {
+    const n = markNoShow(b.dataset.noshow);
+    toast(n ? `연속 ${NO_SHOW_LIMIT}번 미참이라 이후 예약 ${n}건을 자동으로 뺐어요` : "미참으로 남겼어요 (예약표에서 풀 수 있어요)"); renderVisits(); sync();
+  }));
+
+  $("past").onclick = () => { visitPastOpen = !visitPastOpen; renderVisits(); if (visitPastOpen) $("past").scrollIntoView({ block: "start" }); };
+  if (!visitPastOpen) return;
+  const go = (d) => { const x = new Date(y, m - 1 + d, 1); visitMonth = ymd(x).slice(0, 7); const at = window.scrollY; renderVisits(); window.scrollTo(0, at); };
+  $("prev").onclick = () => go(-1);
+  $("next").onclick = () => go(1);
+  if ($("thism")) $("thism").onclick = () => { visitMonth = today.slice(0, 7); renderVisits(); };
+  $("add").onclick = () => renderVisitForm(null, visitMonth === today.slice(0, 7) ? addDays(today, -1) : `${visitMonth}-01`);
+  $("csv").onclick = () => downloadVisitsCsv(visitMonth);
+  // 찾을 때는 목록 부분만 다시 그림
+  $("vq").oninput = () => { visitQuery = $("vq").value; $("v-body").innerHTML = visitListHtml(past, visitRow); bindRows(); };
+}
+
+function bindQuick(todays, sync) {
+  const $ = (id) => document.getElementById(id);
+  if (visitQuick) {
+    const k = visitQuick;
+    const set = (attr, key) => document.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => { const v = b.getAttribute(attr); k[key] = k[key] === v ? "" : v; renderVisits(); }));
+    set("data-qg", "gender"); set("data-qage", "age"); set("data-qdong", "dong");
+    $("vq-cancel").onclick = () => { visitQuick = null; renderVisits(); $("vn").focus(); };
+    $("vq-minus").onclick = () => { k.extra = Math.max(0, k.extra - 1); renderVisits(); };
+    $("vq-plus").onclick = () => { k.extra++; renderVisits(); };
+    $("vq-more").onclick = () => { const fill = quickVisitData(""); visitQuick = null; renderVisitForm(null, todayStr(), { name: k.name, student: k.student, fill }); };
+    document.querySelectorAll("[data-qwhat]").forEach((b) => (b.onclick = () => {
+      visitJustSaved = saveVisit(quickVisitData(b.dataset.qwhat)).id;
+      visitQuick = null;
+      renderVisits(); sync();
+    }));
+    return;
+  }
+  if ($("vq-undo")) $("vq-undo").onclick = () => { deleteVisit(visitJustSaved); visitJustSaved = null; toast("취소했어요"); renderVisits(); sync(); };
+  if ($("vq-memo")) $("vq-memo").onclick = () => renderVisitForm(visitJustSaved);
+  $("vq-noname").onclick = () => renderVisitForm(null, todayStr());
+  const $n = $("vn"), $s = $("vn-sugg");
+  const choose = (x) => { pickQuickVisitor(x); renderVisits(); };
+  let hits = [];
+  $n.oninput = () => {
+    const typed = $n.value.trim();
+    hits = visitorSuggestions(typed);
+    $s.innerHTML = hits.map((x, i) => `<button type="button" class="${x.student ? "linked" : ""}" data-hit="${i}">${esc(x.name)} <small>${esc(x.sub)}</small></button>`).join("")
+      + (typed && !hits.some((x) => nameKey(x.name) === nameKey(typed)) ? `<button type="button" id="vn-new">＋ "${esc(typed)}" 처음 오신 분</button>` : "");
+    $s.querySelectorAll("[data-hit]").forEach((b) => (b.onclick = () => choose(hits[+b.dataset.hit])));
+    if ($("vn-new")) $("vn-new").onclick = () => choose({ name: typed });
   };
-  bindBody();
-  const $q = document.getElementById("vq");
-  $q.oninput = () => { visitQuery = $q.value; document.getElementById("v-body").innerHTML = visitListHtml(all, row); bindBody(); };
+  // Enter: 찾은 분이 한 분뿐일 때만 바로 고름 (동명이인·비슷한 이름은 눌러서 고르게)
+  $n.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { const b = $s.querySelectorAll("button"); if (b.length === 1) b[0].click(); } };
 }
 
 /* 찾기 결과 + 날짜별 목록 (찾을 때는 이 부분만 다시 그림 — 입력칸을 다시 그리면 한글이 자모로 끊김) */
@@ -270,11 +358,119 @@ function visitListHtml(all, row) {
 }
 
 /* =========================================================
+ * 화면: 🔍 이용자 조회 — 한 분의 방문·예약·미참을 한곳에서
+ * 어르신(설문한 분)과 방문·예약에만 적힌 분을 모두 찾음
+ * ========================================================= */
+const PERSON_ROWS = 5;        // 지난 일은 처음에 이만큼만
+let peopleQuery = "";
+
+/* 모든 이용자: [{ name, studentId?, birthYear?, visits, last }] 최근에 오신 순 */
+function peopleList() {
+  const byId = {}, byName = {};
+  const add = (map, key, date) => { const x = (map[key] = map[key] || { n: 0, last: "" }); x.n++; if (date > x.last) x.last = date; };
+  const names = {};           // nameKey → 보여 줄 이름
+  loadVisits().filter((v) => !v.deleted).forEach((v) => {
+    if (v.studentId && !/[,，、]/.test(v.name || "")) return add(byId, v.studentId, v.date);
+    (v.name || "").split(/[,，、]/).map((x) => x.trim()).filter(Boolean).forEach((n) => { names[nameKey(n)] = n; add(byName, nameKey(n), v.date); });
+  });
+  loadSched().bookings.filter((b) => !b.deleted).forEach((b) => (b.people || []).forEach((p) => { if (!p.studentId && p.name) names[nameKey(p.name)] = names[nameKey(p.name)] || p.name; }));
+  const students = loadDb().students, count = {};
+  students.forEach((s) => (count[nameKey(s.name)] = (count[nameKey(s.name)] || 0) + 1));
+  const out = students.map((s) => {
+    const a = byId[s.id] || { n: 0, last: "" }, b = count[nameKey(s.name)] === 1 && byName[nameKey(s.name)] || { n: 0, last: "" };
+    return { name: s.name, studentId: s.id, birthYear: s.birthYear || "", visits: a.n + b.n, last: a.last > b.last ? a.last : b.last };
+  });
+  Object.entries(names).forEach(([k, name]) => { if (count[k] !== 1) out.push({ name, visits: (byName[k] || { n: 0 }).n, last: (byName[k] || { last: "" }).last }); });
+  return out.sort((a, b) => b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
+}
+const personButton = (p, i) => `<button class="p-row" data-p="${i}"><b>${esc(p.name)}</b>${p.birthYear ? ` <small>${esc(p.birthYear)}</small>` : ""}<span>${p.visits ? `방문 ${p.visits}번 · 최근 ${ago(p.last)}` : "방문 전"}</span></button>`;
+
+function renderPeople() {
+  if (!staffUnlocked) return openStaff();
+  stopSpeak();
+  const all = peopleList();
+  $app.innerHTML = `
+    <section class="staff v-page" data-view="people">
+      ${staffNav("people")}
+      <input id="pq" type="search" autocomplete="off" placeholder="🔍 이용자 이름을 치세요" value="${esc(peopleQuery)}">
+      <div id="p-body"></div>
+    </section>`;
+  bindNav();
+  const $q = document.getElementById("pq"), $b = document.getElementById("p-body");
+  const draw = () => {
+    peopleQuery = $q.value;
+    const q = nameKey(peopleQuery), hit = q ? all.filter((p) => nameKey(p.name).includes(q)) : all.filter((p) => p.last).slice(0, 5);
+    const list = hit.slice(0, 10);
+    $b.innerHTML = `<h2 class="v-h">${q ? `찾은 분 <small>${hit.length}명${hit.length > 10 ? " · 이름을 더 치면 줄어들어요" : ""}</small>` : "최근 오신 분"}</h2>
+      ${list.length ? `<div class="v-list">${list.map(personButton).join("")}</div>` : `<div class="s-empty">${q ? "찾는 분이 없어요" : "아직 방문 기록이 없어요"}</div>`}`;
+    $b.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => renderPerson(list[+b.dataset.p])));
+  };
+  $q.oninput = draw;
+  draw();
+}
+
+function renderPerson(p, showAll = false) {
+  if (!staffUnlocked) return openStaff();
+  const today = todayStr();
+  const mine = loadVisits().filter((v) => !v.deleted && (v.name || "").split(/[,，、]/).some((n) => samePerson(p, { name: n, studentId: /[,，、]/.test(v.name) ? undefined : v.studentId })));
+  const books = loadSched().bookings.filter((b) => !b.deleted && hasPerson(b, p));
+  const next = books.filter((b) => !b.canceled && !b.noShow && b.date >= today && attendanceOf(b) !== "in").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const missed = books.filter((b) => attendanceOf(b) === "no");
+  const log = [
+    ...mine.map((v) => ({ date: v.date, time: v.time, kind: "방문", cls: "came", text: v.what || "내용 없음", note: v.note, visit: v.id })),
+    ...missed.map((b) => ({ date: b.date, time: b.time, kind: "미참", cls: "noshow", text: b.what, note: b.memo, day: b.date })),
+    ...books.filter((b) => b.canceled).map((b) => ({ date: b.date, time: b.time, kind: "취소", cls: "canceled", text: b.what, note: b.memo, day: b.date })),
+  ].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const info = mine.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const of = (k) => (info.find((v) => v[k] && !/[,，、]/.test(v.name)) || {})[k] || "";
+  const count = {}; mine.forEach((v) => { if (v.what) count[v.what] = (count[v.what] || 0) + 1; });
+  const often = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k).join(", ");
+  const st = p.studentId && getStudent(p.studentId);
+  const rows = showAll ? log : log.slice(0, PERSON_ROWS);
+  const when = (x) => `${x.date.slice(0, 4) === today.slice(0, 4) ? "" : x.date.slice(0, 4) + "년 "}${dayLabel(x.date)}`;
+
+  $app.innerHTML = `
+    <section class="staff v-page" data-view="person">
+      ${staffNav("people")}
+      <div class="s-head"><button class="s-icon" id="back" title="이용자 조회">←</button>
+        <h1>${esc(p.name)} <small>${esc([p.birthYear && `${p.birthYear}년생`, of("gender"), of("age"), of("dong")].filter(Boolean).join(" · "))}</small></h1></div>
+      <div class="p-sum">
+        <div><small>방문</small><b>${mine.length}</b>번</div>
+        <div><small>최근 방문</small><b>${info[0] ? ago(info[0].date) : "—"}</b></div>
+        <div><small>미참</small><b class="${missed.length ? "red" : ""}">${missed.length}</b>번</div>
+      </div>
+      ${often ? `<p class="s-sub">주로: ${esc(often)}</p>` : ""}
+      ${next.length ? `<div class="p-next">📅 다음 예약 ${next.slice(0, 2).map((b) => `<button class="s-link" data-day="${b.date}">${when(b)} ${fmtTime(b.time)} ${esc(b.what || "")}</button>`).join("")}${next.length > 2 ? ` 외 ${next.length - 2}건` : ""}</div>` : ""}
+      <div class="s-row-btns">
+        <button class="s-btn primary" id="p-visit">＋ 오늘 방문 기록</button>
+        ${st ? `<button class="s-btn" id="p-stu">어르신 수업 기록 보기</button>` : ""}
+      </div>
+      <h2 class="v-h">지난 기록</h2>
+      ${rows.length ? `<div class="v-list">${rows.map((x, i) => `<button class="p-log" data-log="${i}"><span class="v-time">${when(x)}</span><i class="p-tag ${x.cls}">${x.kind}</i><span>${esc(x.text || "")}${x.note ? `<small>${esc(x.note)}</small>` : ""}</span></button>`).join("")}</div>` : `<div class="s-empty">아직 기록이 없어요</div>`}
+      ${log.length > rows.length ? `<button class="s-btn v-pastbtn" id="p-more">나머지 ${log.length - rows.length}건 펼쳐보기 ▾</button>` : ""}
+    </section>`;
+  bindNav();
+  document.getElementById("back").onclick = () => renderPeople();
+  document.getElementById("p-visit").onclick = () => { pickQuickVisitor({ name: p.name, student: st || undefined }); renderVisits(); };
+  if (st) document.getElementById("p-stu").onclick = () => renderStudent(st.id);
+  if (document.getElementById("p-more")) document.getElementById("p-more").onclick = () => { const at = window.scrollY; renderPerson(p, true); window.scrollTo(0, at); };
+  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => renderDay(b.dataset.day)));
+  document.querySelectorAll("[data-log]").forEach((b) => (b.onclick = () => { const x = rows[+b.dataset.log]; x.visit ? renderVisitForm(x.visit, null, { back: p }) : renderDay(x.day); }));
+  if (!showAll) window.scrollTo(0, 0);
+}
+
+/* =========================================================
  * 방문 기록 넣기 / 고치기
  * ========================================================= */
-/* who: { name, student? } 를 주면 그분으로 미리 채움 (찾기에서 '다시 오셨나요?'를 눌렀을 때) */
+/* who: { name, student?, fill? } 를 주면 그분으로 미리 채움 / { back: 이용자 } 를 주면 끝난 뒤 그분 조회 화면으로 */
 function renderVisitForm(id, date, who) {
   if (!staffUnlocked) return openStaff();
+  /* 저장·지우기·뒤로 → 보던 곳으로. 지난 날짜를 적었으면 그 달을 펼쳐서 보여 줌 */
+  const done = () => {
+    if (who && who.back) return renderPerson(who.back);
+    if (f.date && f.date !== todayStr()) { visitMonth = f.date.slice(0, 7); visitPastOpen = true; }
+    renderVisits();
+  };
   const old = id ? loadVisits().find((v) => v.id === id) : null;
   const now = new Date();
   const nowTime = `${String(now.getHours()).padStart(2, "0")}:${String(Math.floor(now.getMinutes() / 10) * 10).padStart(2, "0")}`;
@@ -355,11 +551,11 @@ function renderVisitForm(id, date, who) {
     if (prev) { f.gender = f.gender || prev.gender || ""; f.age = f.age || prev.age || ""; f.dong = prev.dong || f.dong; }
     return prev;
   };
-  if (who && !old) { const prev = pickName(who); if (prev && prev.what) f.what = prev.what.replace(/\(예약\)$/, ""); }
+  if (who && who.name && !old) { pickName(who); if (who.fill) Object.assign(f, who.fill); }   // 빠른 기록에서 고른 것 그대로
 
   const bind = (booked) => {
     bindNav();
-    document.getElementById("back").onclick = () => renderVisits();
+    document.getElementById("back").onclick = done;
     document.getElementById("vf-date").onchange = () => { keep(); draw(); };
     document.getElementById("ex-minus").onclick = () => { keep(); f.extra = Math.max(0, (+f.extra || 0) - 1); draw(); };
     document.getElementById("ex-plus").onclick = () => { keep(); f.extra = (+f.extra || 0) + 1; draw(); };
@@ -409,7 +605,7 @@ function renderVisitForm(id, date, who) {
       if (more) {
         // 날짜·시간·동네는 그대로 두고 다음 분
         renderVisitForm(null, f.date);
-      } else { visitMonth = f.date.slice(0, 7); renderVisits(); }
+      } else done();
     };
     document.getElementById("vf-save").onclick = () => save(false);
     const $more = document.getElementById("vf-more");
@@ -420,7 +616,7 @@ function renderVisitForm(id, date, who) {
       deleteVisit(old.id);
       if (sheetEnabled()) syncNow().then(afterSync);
       toast("지웠어요");
-      renderVisits();
+      done();
     };
   };
 

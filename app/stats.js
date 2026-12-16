@@ -9,15 +9,19 @@
  * ========================================================= */
 
 const HARD_AUTO_SESSIONS = 3;          // 같은 주차를 이만큼 수업하면 '어려워하심'으로 자동으로 셈
-const STAT_PERIODS = [["month", "이번 달"], ["3m", "최근 3개월"], ["year", "올해"], ["all", "전체"]];
-let statPeriod = "3m";           // 처음 열면 최근 3개월
+const STAT_PERIODS = [["month", "월별"], ["3m", "최근 3개월"], ["year", "올해"], ["all", "전체"]];
+let statPeriod = "month";        // 처음 열면 이번 달
+let statMonth = null;            // 월별에서 보는 달 "YYYY-MM"
 
 /* 기간 → [시작일, 끝일] (YYYY-MM-DD). 끝은 이번 달 말(올해는 12/31) — 이번 달에 잡힌 예약도 세도록 */
 function statRange(p) {
   const t = todayStr();
   const [y, m] = t.split("-").map(Number);
   const monthEnd = `${t.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
-  if (p === "month") return [`${t.slice(0, 7)}-01`, monthEnd];
+  if (p === "month") {
+    const [my, mm] = (statMonth || t.slice(0, 7)).split("-").map(Number), ym = `${my}-${String(mm).padStart(2, "0")}`;
+    return [`${ym}-01`, `${ym}-${String(new Date(my, mm, 0).getDate()).padStart(2, "0")}`];
+  }
   if (p === "3m") { const d = new Date(y, m - 3, 1); return [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`, monthEnd]; }
   if (p === "year") return [`${y}-01-01`, `${y}-12-31`];
   return ["0000-00-00", "9999-99-99"];
@@ -111,6 +115,7 @@ function computeStats(period, realOnly = false) {
   const visits = loadVisits().filter((v) => keep(v) && !v.deleted && inRange(v.date, range));
   const visitWhat = {};
   visits.forEach((v) => { if (v.what) visitWhat[v.what] = (visitWhat[v.what] || 0) + 1; });
+  const tally = (key) => { const c = {}; visits.forEach((v) => { const k = v[key] || "미기록"; c[k] = (c[k] || 0) + 1; }); return c; };
 
   const top = (map) => Object.entries(map).map(([id, set]) => ({ id, title: statTitle(id), n: set.size })).sort((a, b) => b.n - a.n);
   return {
@@ -124,7 +129,7 @@ function computeStats(period, realOnly = false) {
     growth: Object.entries(need).map(([id, r]) => ({ id, title: statTitle(id), ...r })).sort((a, b) => b.need - a.need || b.done - a.done),
     booking: { total: bookings.filter((b) => !b.canceled).length, canceled: bookings.filter((b) => b.canceled).length, noShow: bookings.filter((b) => attendanceOf(b) === "no").length, people: bookedPeople.size,
       kinds: Object.entries(kinds).sort((a, b) => b[1] - a[1]) },
-    visits: { total: visits.length, people: visits.reduce((n, v) => n + headCount(v), 0),
+    visits: { total: visits.length, gender: tally("gender"), age: tally("age"), dong: Object.entries(tally("dong")).sort((a, b) => b[1] - a[1]), people: visits.reduce((n, v) => n + headCount(v), 0),
       what: Object.entries(visitWhat).sort((a, b) => b[1] - a[1]) },
     hasTest: raw.students.some((s) => s.test),
   };
@@ -144,12 +149,21 @@ function renderStats() {
   const hard = st.hard.slice(0, 10);
   const growth = st.growth.slice(0, 10);
   const [a, b] = st.range;
+  // 길어질 수 있는 목록은 6개만 보여 주고 나머지는 접어 둠
+  const kv = (pre, list, none) => {
+    const line = ([k, n]) => `<div><span>${pre}${esc(k)}</span><b>${n}건</b></div>`;
+    if (!list.length) return `<div class="t-kv"><div><span>${none}</span><b>없음</b></div></div>`;
+    return `<div class="t-kv">${list.slice(0, 6).map(line).join("")}</div>${list.length > 6 ? `<details class="t-more"><summary>나머지 ${list.length - 6}가지 보기</summary><div class="t-kv">${list.slice(6).map(line).join("")}</div></details>` : ""}`;
+  };
+  const vis = st.visits, maxAge = Math.max(1, ...AGE_GROUPS.map((x) => vis.age[x] || 0));
+  const [sy, sm] = a.split("-").map(Number);
 
   $app.innerHTML = `
     <section class="staff t-page" data-view="stats">
       ${staffNav("stats")}
       <div class="t-top">
         <div class="t-periods">${STAT_PERIODS.map(([k, l]) => `<button class="${k === statPeriod ? "on" : ""}" data-p="${k}">${l}</button>`).join("")}</div>
+        ${statPeriod === "month" ? `<div class="c-month t-month"><button class="s-icon" id="tprev" title="지난달">‹</button><b>${sy}년 ${sm}월</b><button class="s-icon" id="tnext" title="다음 달">›</button></div>` : ""}
         <span class="s-sub">${statPeriod === "all" ? "모든 기록" : `${md(a)} ~ ${md(b)}`} · 선생님이 남긴 기록으로 자동 계산</span>
         <button class="s-btn" id="tcsv" style="margin-left:auto">엑셀 받기</button>
       </div>
@@ -161,6 +175,16 @@ function renderStats() {
         <div class="v-card big"><small>6주 수료</small><b>${st.finished}</b>명</div>
         <div class="v-card big"><small>예약</small><b>${st.booking.total}</b>건 · <b>${st.booking.people}</b>명${st.booking.canceled || st.booking.noShow ? `<div>취소 ${st.booking.canceled}건 · 미참 ${st.booking.noShow}건</div>` : ""}</div>
         <div class="v-card big"><small>방문 기록</small><b>${st.visits.total}</b>건 · <b>${st.visits.people}</b>명</div>
+      </div>
+
+      <div class="t-box t-visitors">
+        <h2>📋 오신 분들 <small>방문 ${vis.total}건 · ${vis.people}명 (같이 오신 분 포함)</small></h2>
+        ${vis.total ? `<div class="v-sum">
+          <div class="v-card"><small>성별</small>여 <b>${vis.gender["여"] || 0}</b> · 남 <b>${vis.gender["남"] || 0}</b></div>
+          <div class="v-card"><small>많이 온 동네</small>${vis.dong.slice(0, 3).map(([k, n]) => `<div>${esc(k)} <b>${n}</b></div>`).join("")}</div>
+          <div class="v-card wide"><small>연령대</small>
+            <div class="v-bars">${AGE_GROUPS.map((x) => `<div title="${x} ${vis.age[x] || 0}건"><i style="height:${((vis.age[x] || 0) / maxAge) * 80}%"></i><span>${x.replace("대", "")}</span><em>${vis.age[x] || ""}</em></div>`).join("")}</div></div>
+        </div>` : `<div class="s-empty">이 기간에 방문 기록이 없어요</div>`}
       </div>
 
       <div class="t-grid">
@@ -188,15 +212,17 @@ function renderStats() {
         </div>
         <div class="t-box">
           <h2>📅 예약 · 📋 방문 <small>교육 종류별</small></h2>
-          <div class="t-kv">${st.booking.kinds.length ? st.booking.kinds.map(([k, n]) => `<div><span>예약 · ${esc(k)}</span><b>${n}건</b></div>`).join("") : `<div><span>예약</span><b>없음</b></div>`}</div>
-          <div class="t-kv">${st.visits.what.length ? st.visits.what.map(([k, n]) => `<div><span>방문 · ${esc(k)}</span><b>${n}건</b></div>`).join("") : `<div><span>방문 기록</span><b>없음</b></div>`}</div>
+          ${kv("예약 · ", st.booking.kinds, "예약")}
+          ${kv("방문 · ", vis.what, "방문 기록")}
         </div>
       </div>
     </section>`;
 
   bindNav();
-  document.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { statPeriod = b.dataset.p; renderStats(); }));
+  document.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { statPeriod = b.dataset.p; statMonth = null; renderStats(); }));
   document.getElementById("tcsv").onclick = () => downloadStatsCsv();
+  const goMonth = (d) => { statMonth = ymd(new Date(sy, sm - 1 + d, 1)).slice(0, 7); renderStats(); };
+  if (statPeriod === "month") { document.getElementById("tprev").onclick = () => goMonth(-1); document.getElementById("tnext").onclick = () => goMonth(1); }
   window.scrollTo(0, 0);
 }
 
@@ -226,6 +252,12 @@ function downloadStatsCsv() {
     [],
     ["예약 교육 종류", "건수"],
     ...st.booking.kinds,
+    [],
+    ["방문자 성별", "건수"], ...Object.entries(st.visits.gender),
+    [],
+    ["방문자 연령대", "건수"], ...Object.entries(st.visits.age).sort((a, b) => a[0].localeCompare(b[0])),
+    [],
+    ["방문자 거주동", "건수"], ...st.visits.dong.map(([k, n]) => [cellSafe(k), n]),
     [],
     ["방문 진행 내용", "건수"],
     ...st.visits.what.map(([k, n]) => [cellSafe(k), n]),

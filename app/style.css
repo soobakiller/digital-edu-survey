@@ -383,7 +383,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 }
 /* 방문 기록 */
 #app:has(.v-page) { max-width: 1280px; }
-.v-sum { display: grid; grid-template-columns: 1fr 1fr 2fr 1fr 1.3fr; gap: 8px; margin-bottom: 12px; }
+.v-sum { display: grid; grid-template-columns: 1fr 1.2fr 2.4fr; gap: 8px; }
 .v-card { background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
 .v-card small { display: block; color: var(--sub); font-size: 13px; margin-bottom: 4px; }
 .v-card b { font-size: 18px; }
@@ -599,8 +599,6 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-resume .s-btn { margin-left: auto; }
 
 /* ---------- 📋 방문 기록: 버튼 하나 + 짧은 양식 ---------- */
-.v-badge { font-style: normal; display: inline-block; min-width: 22px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #fff; color: var(--blue-dark); font-size: 14px; font-weight: 700; }
-.v-tip { margin: -4px 0 12px; font-size: 14px; }
 .v-when { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 .v-when label { display: flex; align-items: center; gap: 6px; font-size: 16px; }
 .v-when input { width: auto; }
@@ -615,14 +613,6 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .v-more[open] > summary { border-bottom: 1px solid #eef1f5; }
 .v-more > .c-f, .v-more > .v-check { padding: 0 14px; }
 .v-more > .v-check { display: block; padding-bottom: 12px; }
-.v-sumbox { margin-bottom: 12px; }
-.v-sumbox > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 14px; font-size: 16px; }
-.v-sumbox > summary::-webkit-details-marker { display: none; }
-.v-sumbox > summary b { color: var(--blue-dark); }
-.v-sumbox > summary span { color: var(--sub); font-size: 15px; }
-.v-sumbox > summary small { margin-left: auto; color: var(--blue); font-size: 14px; }
-.v-sumbox[open] > summary { margin-bottom: 8px; }
-.v-sumbox .v-sum { margin-bottom: 0; }
 .s-nav .ns { display: none; }
 @media (max-width: 560px) { .s-nav .nl { display: none; } .s-nav .ns { display: inline; } }
 
@@ -662,3 +652,54 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .c-row .w small.c-no { color: var(--red); }
 .c-row .c-no .s-link, .c-row .c-more { padding: 0 4px; font-size: 14px; }
 @media (max-width: 640px) { .c-row .att { flex: 1 1 100%; } .c-row .att button { flex: 1; } .c-row .a { margin-left: auto; } }
+
+/* ---------- 방문 기록: 빠른 기록 · 오늘 · 이용자 조회 ---------- */
+.vq { background: #fff; border: 1.5px solid #c9dcf8; border-radius: 14px; padding: 16px; margin-bottom: 18px; }
+.vq .v-q { margin-bottom: 8px; }
+.vq .v-q small { font-size: 14px; font-weight: 400; color: var(--sub); }
+.vq #vn { width: 100%; font-size: 20px; padding: 14px; }
+.vq .c-sugg { margin-top: 8px; }
+.vq .c-sugg button, .vq .c-presets button { min-height: 46px; font-size: 17px; padding: 8px 16px; cursor: pointer; }
+.vq .vq-what button { border-color: #9fc0ef; background: #f3f8ff; color: var(--blue-dark); font-weight: 700; }
+.vq .vq-what button small { font-weight: 400; color: var(--sub); }
+.vq .vq-what button.more { background: #fff; border-color: #c3cad5; color: #46505e; font-weight: 400; }
+.vq-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 10px; font-size: 18px; }
+.vq-who b { font-size: 24px; }
+.vq-who span { color: var(--sub); font-size: 16px; }
+.vq-who .s-link { margin-left: auto; }
+.vq-new { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding: 12px; background: #f7f9fc; border-radius: 10px; }
+.vq .vq-new button { min-height: 40px; font-size: 16px; padding: 6px 12px; }
+.vq-extra { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; color: var(--sub); }
+.vq-saved { background: #eaf7ee; border: 1px solid #a9d8b7; color: #1d5c33; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 16px; }
+.vq-saved .del { color: var(--red); }
+.vq-noname { margin-top: 8px; padding-left: 0; }
+.v-h { font-size: 18px; margin: 18px 2px 8px; }
+.v-h small { font-weight: 400; color: var(--sub); font-size: 14px; margin-left: 4px; }
+.v-none { padding: 18px 0; }
+.v-short, .p-row, .p-log { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; font-size: 17px; min-height: 50px; padding: 8px 14px; background: #fff; border: 0; border-bottom: 1px solid #eef1f5; cursor: pointer; }
+.v-short:last-child, .p-row:last-child, .p-log:last-child { border-bottom: 0; }
+.v-short:hover, .p-row:hover, .p-log:hover { background: #f5f8fd; }
+.v-short .v-time { flex: 0 0 84px; }
+.v-short .v-what { color: var(--sub); font-size: 16px; min-width: 0; }
+.v-short i { font-style: normal; margin-left: auto; }
+.v-pastbtn { display: block; width: 100%; margin: 16px 0; min-height: 48px; }
+.v-pasthead { flex-wrap: wrap; }
+.v-page #pq { width: 100%; font-size: 20px; padding: 14px; }
+.p-row span { margin-left: auto; color: var(--sub); font-size: 15px; text-align: right; }
+.p-row small { color: var(--sub); }
+.p-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.p-sum div { background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 12px; }
+.p-sum small { display: block; color: var(--sub); font-size: 14px; }
+.p-sum b { font-size: 24px; color: var(--blue-dark); }
+.p-sum b.red { color: var(--red); }
+.p-next { background: #eef5ff; border-radius: 10px; padding: 8px 14px; margin: 8px 0 12px; }
+.p-log { align-items: baseline; }
+.p-log .v-time { flex: 0 0 76px; }
+.p-log small { display: block; color: var(--sub); font-size: 14px; white-space: pre-line; }
+.p-tag { font-style: normal; font-size: 13px; border-radius: 5px; padding: 2px 8px; background: #eceff3; color: #46505e; flex: none; }
+.p-tag.came { background: #e2f4e7; color: #1d7a3f; }
+.p-tag.noshow { background: var(--red-bg); color: var(--red); }
+.t-month { margin: 0; }
+.t-visitors { margin-bottom: 12px; }
+.t-more > summary { cursor: pointer; color: var(--blue); font-size: 15px; padding: 4px 0 10px; }
+@media (max-width: 640px) { .v-short { flex-wrap: wrap; gap: 2px 10px; } .v-short .v-what { flex: 1 1 100%; padding-left: 94px; } .v-page .c-row .att { flex: 1 1 100%; } }
