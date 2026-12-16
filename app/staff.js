@@ -53,11 +53,13 @@ function staffNav(active) {
   if (top === "edu") eduSub = active;
   const dot = (k) => (k === "home" && active !== "survey" && surveyInProgress() ? ` <i class="s-dot" title="작성 중인 설문"></i>` : "");
   return `<nav class="s-nav">${NAV.map(([k, label, , short]) => `<button class="${k === top ? "on" : ""}" data-nav="${k}" title="${label}"><span class="nl">${label}</span><span class="ns">${short}</span>${dot(k)}</button>`).join("")}
+    <button class="s-help" data-nav="help" title="사용법" aria-label="사용법"><span>?</span></button>
     <button class="s-lock" data-nav="lock" title="로그아웃" aria-label="로그아웃">🔒</button></nav>
     ${NAV_SUBS()[top] ? `<nav class="s-subnav">${NAV_SUBS()[top].map(([k, label]) => `<button class="${k === active ? "on" : ""}" data-sub="${k}">${label}</button>`).join("")}</nav>` : ""}`;
 }
 function bindNav() {
   document.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.nav === "help") return openGuide();
     if (b.dataset.nav === "lock") return lockStaff();
     NAV.find(([k]) => k === b.dataset.nav)[2]();
   }));

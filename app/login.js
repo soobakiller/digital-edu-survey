@@ -76,10 +76,12 @@ function renderLogin(note = "") {
         <button class="s-btn primary" id="ok">로그인</button>
       </form>
       <button class="s-link" id="forgot">비밀번호를 처음 정하거나 잊었어요</button>
+      <button class="s-btn s-guidebtn" id="guide-open">처음이신가요? 사용법 보기 (1분)</button>
     </section>`;
   bindShow();
   document.getElementById("pw").focus();
   document.getElementById("forgot").onclick = renderPasswordReset;
+  document.getElementById("guide-open").onclick = openGuide;
   bindPwForm(async (url, keep) => {
     const password = pwVal("pw");
     if (!password) throw new Error("비밀번호를 넣어 주세요");
