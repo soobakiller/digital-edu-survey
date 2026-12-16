@@ -197,6 +197,105 @@ function undoAttended(b) {
   return true;
 }
 
+/* ---------- 참석·미참 뒤: 다음 주에도 예약할까요? ----------
+ * 누른 자리에 질문이 남아 있다가 같은 시간 / 다른 시간 / 안 잡기를 고르면 사라짐 (고르기 전에는 아무 예약도 안 생김)
+ * 다음 주까지 이미 예약이 있는 분, 연속 미참으로 예약이 빠진 분은 묻지 않음 */
+let nextAsks = [];            // { id: 예약 id, mode: "ask" | "other" | "done", date, time, msg, madeId }
+const mondayOf = (s) => addDays(s, -((dow(s) + 6) % 7));
+
+/* 이 예약의 다음 주 사정: 물어볼 분들, 이미 잡힌 예약, 같은 요일로 열려 있는 첫 날 */
+function nextWeekInfo(b) {
+  const week = mondayOf(addDays(b.date, 7)), cut = b.noShow ? b.noShowCut || [] : [];
+  const later = loadSched().bookings.filter((x) => !x.deleted && !x.canceled && !x.noShow && x.date > b.date && x.date <= addDays(week, 6))
+    .sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+  const people = (b.people || []).filter((p) => !cut.includes(nameKey(p.name)) && !later.some((x) => hasPerson(x, p)));
+  const open = [7, 14, 21, 28].map((n) => addDays(b.date, n)).find((d) => !blockOf(d)) || "";
+  return { week, people, open, booked: later.find((x) => (b.people || []).some((p) => hasPerson(x, p))), fresh: addDays(b.date, 7) > todayStr() };
+}
+/* 참석·미참을 누른 뒤 부름. 질문을 남겼으면 true */
+function askNextWeek(id) {
+  nextAsks = nextAsks.filter((a) => a.id !== id && a.mode !== "done");
+  const b = loadSched().bookings.find((x) => x.id === id), info = nextWeekInfo(b);
+  if (!info.fresh || !info.people.length) return false;
+  nextAsks.push({ id, mode: "ask", date: info.open, time: b.time, msg: "" });
+  return true;
+}
+const dropNextAsk = (id) => { nextAsks = nextAsks.filter((a) => a.id !== id); };
+
+/* 그날 예약 한 줄 (겹치는지 보라고) */
+function nextDayText(date, time) {
+  const list = date ? bookingsOn(date).filter((x) => !x.canceled) : [];
+  if (!list.length) return date ? "그날은 아직 예약이 없어요" : "";
+  return `그날 예약: ${list.map((x) => `${x.time === time ? "⚠️ " : ""}${fmtTime(x.time)} ${(x.people || []).map((p) => p.name).join(", ") || x.what}`).join(" · ")}`;
+}
+function nextAskHtml(id) {
+  const a = nextAsks.find((x) => x.id === id), b = a && loadSched().bookings.find((x) => x.id === id);
+  if (!b || b.deleted) return "";
+  if (a.mode === "done") return `<div class="n-ask done" data-ask="${id}" role="status">✓ <b>${esc(b.people.map((p) => p.name).join(", "))}</b>님 ${dayLabel(a.date)} ${fmtTime(a.time)} 예약했어요 <button class="s-link" data-n="undo">취소</button></div>`;
+  const info = nextWeekInfo(b), who = `<b>${esc(info.people.map((p) => p.name).join(", "))}</b>님`;
+  if (a.mode === "other") {
+    const days = [0, 1, 2, 3, 4].map((n) => addDays(info.week, n));
+    return `<div class="n-ask" data-ask="${id}">
+      <div class="n-q">${who}, 언제로 잡을까요?</div>
+      <div class="c-presets">${days.map((d) => { const k = blockOf(d); return `<button type="button" data-nday="${d}" class="${a.date === d ? "on" : ""}" ${k ? `disabled title="${esc(k.reason)}"` : ""}>${dayLabel(d)}${k ? " 쉼" : ""}</button>`; }).join("")}</div>
+      <div class="n-when"><label>날짜 <input type="date" class="n-in" data-n="date" min="${addDays(todayStr(), 1)}" value="${a.date}"></label>
+        <label>시간 <input type="time" class="n-in" data-n="time" step="600" min="08:00" max="19:00" value="${a.time}"></label></div>
+      <small data-n="info">${esc(nextDayText(a.date, a.time))}</small>
+      <p class="s-msg">${esc(a.msg)}</p>
+      <div class="n-btns"><button class="s-btn primary" data-n="save">이 시간으로 예약</button><button class="s-btn" data-n="back">뒤로</button></div>
+    </div>`;
+  }
+  const next = addDays(b.date, 7), blk = blockOf(next), busy = info.open ? bookingsOn(info.open).filter((x) => !x.canceled && x.time === b.time) : [];
+  return `<div class="n-ask" data-ask="${id}">
+    <div class="n-q">${who}, ${blk ? "다음에도" : "다음 주에도"} 예약할까요?</div>
+    ${blk ? `<small>다음 주 ${dayLabel(next)}은 쉬는 날이에요 (${esc(blk.reason)})</small>` : ""}
+    ${busy.length ? `<small>⚠️ ${dayLabel(info.open)} ${fmtTime(b.time)}에 이미 예약이 있어요: ${esc(busy.map((x) => (x.people || []).map((p) => p.name).join(", ") || x.what).join(", "))}</small>` : ""}
+    <div class="n-btns">
+      ${info.open ? `<button class="s-btn primary" data-n="same">같은 시간 · ${dayLabel(info.open)} ${fmtTime(b.time)}</button>` : ""}
+      <button class="s-btn" data-n="other">다른 시간</button>
+      <button class="s-btn" data-n="no">안 잡기</button>
+    </div></div>`;
+}
+/* 다음 예약 만들기. 메모는 그날 것이라 옮기지 않음. 끝나는 시간이 있으면 길이를 맞춤 */
+function makeNextBooking(a, date, time) {
+  const b = loadSched().bookings.find((x) => x.id === a.id);
+  const min = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const e = b.end ? min(b.end) - min(b.time) + min(time) : 0;
+  const made = saveBooking({
+    date, time, end: e ? `${String(Math.floor(e / 60)).padStart(2, "0")}:${String(e % 60).padStart(2, "0")}` : "",
+    people: nextWeekInfo(b).people.map(({ name, studentId }) => (studentId ? { name, studentId } : { name })), what: b.what || "", memo: "", test: b.test,
+  });
+  Object.assign(a, { mode: "done", date, time, madeId: made.id });
+}
+/* redraw: 지금 화면 다시 그리기 */
+function bindNextAsks(redraw) {
+  const sync = () => { if (sheetEnabled()) syncNow().then(afterSync); };
+  document.querySelectorAll("[data-ask]").forEach((box) => {
+    const a = nextAsks.find((x) => x.id === box.dataset.ask), el = (n) => box.querySelector(`[data-n="${n}"]`);
+    const on = (n, fn) => { if (el(n)) el(n).onclick = fn; };
+    on("no", () => { dropNextAsk(a.id); redraw(); });
+    on("other", () => { a.mode = "other"; redraw(); });
+    on("back", () => { const b = loadSched().bookings.find((x) => x.id === a.id); Object.assign(a, { mode: "ask", msg: "", time: b.time, date: nextWeekInfo(b).open }); redraw(); });
+    on("same", () => { const b = loadSched().bookings.find((x) => x.id === a.id); makeNextBooking(a, nextWeekInfo(b).open, b.time); redraw(); sync(); });
+    on("undo", () => { deleteBookings([a.madeId]); dropNextAsk(a.id); toast("예약을 취소했어요"); askNextWeek(a.id); redraw(); sync(); });
+    box.querySelectorAll("[data-nday]").forEach((d) => (d.onclick = () => { a.date = d.dataset.nday; a.msg = ""; redraw(); }));
+    // 치는 동안에는 칸을 다시 그리지 않고 안내 글과 버튼 표시만 바꿈
+    box.querySelectorAll(".n-in").forEach((i) => (i.oninput = () => {
+      a[i.dataset.n] = i.value;
+      el("info").textContent = nextDayText(a.date, a.time);
+      box.querySelectorAll("[data-nday]").forEach((d) => d.classList.toggle("on", d.dataset.nday === a.date));
+    }));
+    on("save", () => {
+      const blk = a.date && blockOf(a.date), b = loadSched().bookings.find((x) => x.id === a.id);
+      const dup = a.date && bookingsOn(a.date).find((x) => !x.canceled && nextWeekInfo(b).people.some((p) => hasPerson(x, p)));
+      a.msg = !a.date ? "날짜를 골라 주세요" : !a.time ? "시간을 넣어 주세요" : a.date <= todayStr() ? "내일 이후 날짜로 골라 주세요"
+        : [0, 6].includes(dow(a.date)) ? "주말에는 예약할 수 없어요" : blk ? `쉬는 날이에요 (${blk.reason})` : dup ? `그날 이미 예약이 있어요 (${fmtTime(dup.time)})` : "";
+      if (a.msg) return (box.querySelector(".s-msg").textContent = a.msg);
+      makeNextBooking(a, a.date, a.time); redraw(); sync();
+    });
+  });
+}
+
 /* 사람 이름 표시: "노단임, 김경준님" */
 const peopleText = (b) => (b.people || []).length ? b.people.map((p) => p.name).join(", ") + "님" : "";
 function bookingText(b) {
@@ -278,6 +377,7 @@ let schedMonth = null;     // "YYYY-MM"
 let schedQuery = "";
 
 function renderSchedule() {
+  nextAsks = [];                // 예약표로 나오면 남은 질문은 정리 (날짜에 들어가면 "＋ 다음 주 예약"으로 다시 열 수 있음)
   if (!staffUnlocked) return openStaff();
   stopSpeak();
   if (!schedMonth) schedMonth = todayStr().slice(0, 7);
@@ -375,6 +475,15 @@ function renderDay(date, editId = null) {
   };
 
 
+  /* 참석·미참한 줄: 다음 주 예약이 있으면 알려 주고, 없으면 잡기 버튼 */
+  const nextNote = (b) => {
+    if (!attendanceOf(b) || nextAsks.some((a) => a.id === b.id)) return "";
+    const i = nextWeekInfo(b);
+    if (!i.fresh) return "";
+    return i.people.length ? `<button class="s-link c-more" data-asknext="${b.id}">＋ 다음 주 예약</button>` : i.booked ? `<small>다음 예약 ${dayLabel(i.booked.date)} ${fmtTime(i.booked.time)}</small>` : "";
+  };
+  const redraw = () => { const at = window.scrollY; renderDay(date, editId); window.scrollTo(0, at); };
+
   const draw = () => {
     $app.innerHTML = `
       <section class="staff" data-view="day" data-date="${date}">
@@ -396,12 +505,13 @@ function renderDay(date, editId = null) {
               ${(b.people || []).map((p) => p.studentId && getStudent(p.studentId) ? `<button class="s-link nm" data-stu="${p.studentId}">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`).join(", ")}${(b.people || []).length ? "님 " : ""}${esc(b.what || "")}
               ${b.memo ? `<small>${esc(b.memo)}</small>` : ""}
               ${b.canceled ? `<i class="c-tag">취소</i>` : ""}
-              ${noShowNote(b)}
+              ${noShowNote(b)}${nextNote(b)}
             </span>
             ${canMark(b) ? `<span class="att">
               <button class="in ${attendanceOf(b) === "in" ? "on" : ""}" data-in="${b.id}">✓ 참석</button>
               <button class="no ${attendanceOf(b) === "no" ? "on" : ""}" data-no="${b.id}">✗ 미참</button>
             </span>` : ""}
+            ${nextAskHtml(b.id)}
             <span class="a">
               <button class="s-link" data-edit="${b.id}">고치기</button>
               <button class="s-link" data-cancel="${b.id}">${b.canceled ? "취소 풀기" : "취소"}</button>
@@ -487,10 +597,11 @@ function renderDay(date, editId = null) {
       if (attendanceOf(x) === "in") {                       // 다시 누르면 풀기
         if (!["booking", "link"].includes(visitOfBooking(x).madeBy)) return alert(HAND);
         if (!confirm(`${peopleText(x)} 참석을 풀까요? 참석으로 남긴 방문 기록도 빠져요.`)) return;
-        undoAttended(x); toast("참석을 풀었어요");
+        undoAttended(x); dropNextAsk(x.id); toast("참석을 풀었어요");
       } else {
         const v = markAttended(x);                          // 미참이었으면 saveVisit이 풀어 줌
         toast(v.madeBy === "link" ? "참석 — 이미 있던 방문 기록에 이어 줬어요" : "참석 — 방문 기록에 남겼어요");
+        askNextWeek(x.id);
       }
       afterSchedChange(date, editId);
     }));
@@ -498,6 +609,7 @@ function renderDay(date, editId = null) {
       const x = pick(b.dataset.no), st = attendanceOf(x);
       if (st === "no") {
         const n = clearNoShow(x.id);
+        dropNextAsk(x.id);
         toast(n ? `미참을 풀고 빠졌던 예약 ${n}건을 되살렸어요` : "미참을 풀었어요");
       } else {
         if (st === "in") {
@@ -507,9 +619,12 @@ function renderDay(date, editId = null) {
         }
         const n = markNoShow(x.id);
         toast(n ? `연속 ${NO_SHOW_LIMIT}번 미참이라 이후 예약 ${n}건을 자동으로 뺐어요` : "미참으로 남겼어요");
+        askNextWeek(x.id);
       }
       afterSchedChange(date, editId);
     }));
+    document.querySelectorAll("[data-asknext]").forEach((b) => (b.onclick = () => { askNextWeek(b.dataset.asknext); redraw(); }));
+    bindNextAsks(redraw);
     document.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = () => { toast(`예약 ${restoreAutoRemoved(b.dataset.restore)}건을 되살렸어요`); afterSchedChange(date, editId); }));
     document.querySelectorAll("[data-visit]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.visit)));
     document.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => {
@@ -619,7 +734,9 @@ function renderDay(date, editId = null) {
 }
 
 function afterSchedChange(date, editId) {
+  const at = document.querySelector(`[data-view="day"][data-date="${date}"]`) ? window.scrollY : 0;   // 같은 날이면 보던 자리 그대로
   renderDay(date, editId);
+  window.scrollTo(0, at);
   if (sheetEnabled()) syncNow().then(afterSync);
 }
 

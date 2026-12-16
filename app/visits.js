@@ -177,7 +177,7 @@ const VISIT_SUBS = [
   ["people", "🔍 이용자 조회", () => renderPeople()],
 ];
 /* 메뉴로 들어올 때는 늘 간단한 처음 모습으로 */
-function openVisits() { visitPastOpen = false; visitQuick = null; visitJustSaved = null; visitQuery = ""; visitMonth = null; renderVisits(); }
+function openVisits() { nextAsks = []; visitPastOpen = false; visitQuick = null; visitJustSaved = null; visitQuery = ""; visitMonth = null; renderVisits(); }
 
 /* 빠른 기록: 고른 분의 지난 정보를 채움. 오늘 예약이 있으면 그 예약과 이어 줌 */
 function pickQuickVisitor(x) {
@@ -256,6 +256,7 @@ function renderVisits() {
       ${staffNav("visits")}
       <div class="vq" id="vq-box">${quickHtml(todays)}</div>
 
+      ${nextAsks.map((a) => nextAskHtml(a.id)).join("")}
       ${waiting.length ? `<h2 class="v-h">📅 오늘 예약 <small>오셨으면 참석을 누르세요</small></h2>
       <div class="c-list">${waiting.map((b) => `<div class="c-row"><span class="t">${fmtTime(b.time)}</span><span class="w"><b>${esc(b.people.map((p) => p.name).join(", "))}</b>님 ${esc(b.what || "")}</span>
         <span class="att"><button class="in" data-came="${b.id}">✓ 참석</button><button class="no" data-noshow="${b.id}">✗ 미참</button></span></div>`).join("")}</div>` : ""}
@@ -285,14 +286,15 @@ function renderVisits() {
   const bindRows = () => document.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => renderVisitForm(b.dataset.v)));
   bindRows();
   bindQuick(todays, sync);
+  bindNextAsks(renderVisits);
 
   document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => {
     markAttended(loadSched().bookings.find((x) => x.id === b.dataset.came));
-    toast("참석 — 방문 기록에 남겼어요"); renderVisits(); sync();
+    toast("참석 — 방문 기록에 남겼어요"); askNextWeek(b.dataset.came); renderVisits(); sync();
   }));
   document.querySelectorAll("[data-noshow]").forEach((b) => (b.onclick = () => {
     const n = markNoShow(b.dataset.noshow);
-    toast(n ? `연속 ${NO_SHOW_LIMIT}번 미참이라 이후 예약 ${n}건을 자동으로 뺐어요` : "미참으로 남겼어요 (예약표에서 풀 수 있어요)"); renderVisits(); sync();
+    toast(n ? `연속 ${NO_SHOW_LIMIT}번 미참이라 이후 예약 ${n}건을 자동으로 뺐어요` : "미참으로 남겼어요 (예약표에서 풀 수 있어요)"); askNextWeek(b.dataset.noshow); renderVisits(); sync();
   }));
 
   $("past").onclick = () => { visitPastOpen = !visitPastOpen; renderVisits(); if (visitPastOpen) $("past").scrollIntoView({ block: "start" }); };
@@ -319,12 +321,13 @@ function bindQuick(todays, sync) {
     $("vq-more").onclick = () => { const fill = quickVisitData(""); visitQuick = null; renderVisitForm(null, todayStr(), { name: k.name, student: k.student, fill }); };
     document.querySelectorAll("[data-qwhat]").forEach((b) => (b.onclick = () => {
       visitJustSaved = saveVisit(quickVisitData(b.dataset.qwhat)).id;
+      if (k.booking) askNextWeek(k.booking.id);
       visitQuick = null;
       renderVisits(); sync();
     }));
     return;
   }
-  if ($("vq-undo")) $("vq-undo").onclick = () => { deleteVisit(visitJustSaved); visitJustSaved = null; toast("취소했어요"); renderVisits(); sync(); };
+  if ($("vq-undo")) $("vq-undo").onclick = () => { const v = loadVisits().find((x) => x.id === visitJustSaved); if (v.bookingId) dropNextAsk(v.bookingId); deleteVisit(visitJustSaved); visitJustSaved = null; toast("취소했어요"); renderVisits(); sync(); };
   if ($("vq-memo")) $("vq-memo").onclick = () => renderVisitForm(visitJustSaved);
   $("vq-noname").onclick = () => renderVisitForm(null, todayStr());
   const $n = $("vn"), $s = $("vn-sugg");

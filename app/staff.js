@@ -75,7 +75,7 @@ function afterSync(r) {
   if (v.dataset.view === "student") renderStudent(v.dataset.id);
   if (v.dataset.view === "curriculum" && !document.getElementById("edit")) renderCurriculum();
   if (v.dataset.view === "schedule" && document.activeElement?.id !== "sq") renderSchedule();
-  if (v.dataset.view === "visits" && !["vq", "vn"].includes(document.activeElement?.id)) { const at = window.scrollY; renderVisits(); window.scrollTo(0, at); }
+  if (v.dataset.view === "visits" && !["vq", "vn"].includes(document.activeElement?.id) && !document.activeElement?.classList.contains("n-in")) { const at = window.scrollY; renderVisits(); window.scrollTo(0, at); }
   if (v.dataset.view === "people" && document.activeElement?.id !== "pq") renderPeople();
   if (v.dataset.view === "stats") renderStats();
 }
