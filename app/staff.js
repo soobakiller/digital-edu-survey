@@ -452,6 +452,8 @@ function renderStaffSettings() {
         ${nTest ? `<button class="s-btn danger" id="sample-del">지우기</button>` : ""}
       </div>
 
+      ${sheetEnabled() ? oldSheetHtml() : ""}
+
       <h2>예전 기록 불러오기</h2>
       <p class="s-sub">예전 예약·방문 기록을 앱 양식으로 바꾼 파일(.json)을 넣어요. 이미 있는 기록은 건너뛰어요. <b>한 기기에서만</b> 하면 다른 기기에도 들어가요.</p>
       <input id="imp-file" type="file" accept=".json,application/json" aria-label="불러올 기록 파일">
@@ -501,6 +503,7 @@ function renderStaffSettings() {
   };
   document.getElementById("csv").onclick = downloadCsvs;
   bindImport();
+  bindOldSheet();
   document.getElementById("pwc").onsubmit = async (e) => {
     e.preventDefault();
     const $m = document.getElementById("pw-msg"), $ok = document.getElementById("pw-ok");
@@ -641,4 +644,57 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     location.reload();
   });
   navigator.serviceWorker.register("sw.js").then((r) => r.update()).catch(() => {});
+}
+
+/* =========================================================
+ * 기존 예약표 자동 가져오기 (⚙️ 설정) — 실제 일은 Code.gs 의 oldSheet_ 가 함
+ * 기존 시트 주소는 Apps Script 안에만 저장 (이 저장소·코드에 넣지 말 것)
+ * ========================================================= */
+function oldSheetHtml() {
+  return `
+      <h2>기존 예약표 자동 가져오기 <small>(담당자가 바뀔 때까지 잠깐)</small></h2>
+      <p class="s-sub">예전에 쓰던 구글 시트 예약표에 적은 예약이 <b>10분쯤마다 앱 예약표로 들어와요</b>. 오늘 이후 예약만 가져오고, 앱에서 고치거나 지운 예약은 다시 덮어쓰지 않아요. 기존 시트에서 지운 예약은 앱에서도 빠져요.</p>
+      <div id="old-box"><p class="s-sub">확인하는 중…</p></div>`;
+}
+function bindOldSheet() {
+  const $box = document.getElementById("old-box");
+  if (!$box) return;
+  const when = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const lastText = (l) => !l ? "" : l.error && l.total === undefined ? `⚠ ${when(l.at)} — ${l.error}`
+    : `${when(l.at)}에 가져옴 — 새 예약 ${l.added}건 · 바뀜 ${l.updated}건 · 빠짐 ${l.removed}건${l.error ? ` · ⚠ ${l.error}` : ""}`;
+  const draw = (o, msg = "") => {
+    if (!$box.isConnected) return;
+    $box.innerHTML = o.on ? `
+        <p class="old-on">🟢 켜져 있어요 <a href="${esc(o.url)}" target="_blank" rel="noopener">기존 예약표 열기</a> · ${esc(String(o.year))}년 표</p>
+        <p class="s-sub" role="status">${esc(lastText(o.last) || "아직 가져오지 않았어요")}</p>
+        <p class="s-msg ${msg.startsWith("✓") ? "ok" : ""}">${esc(msg)}</p>
+        <div class="s-row-btns"><button class="s-btn primary" id="old-run">지금 가져오기</button><button class="s-btn" id="old-off">끄기</button></div>`
+      : `
+        <label class="c-f">기존 예약표 주소 <small>기존 시트에서 예약표 탭을 누른 다음, 주소창의 주소를 복사해 붙여 넣으세요</small>
+          <input id="old-url" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…/edit?gid=…" value="${esc(o.url || "")}"></label>
+        <label class="c-f">몇 년도 표인가요? <input id="old-year" type="number" min="2020" max="2100" value="${esc(String(o.year || todayStr().slice(0, 4)))}"></label>
+        <p class="s-msg ${msg.startsWith("✓") || msg.startsWith("껐") ? "ok" : ""}" role="status">${esc(msg)}</p>
+        <div class="s-row-btns"><button class="s-btn primary" id="old-set">${o.url ? "다시 켜기" : "켜기"}</button></div>`;
+    const go = async (btn, body, done) => {
+      btn.disabled = true; btn.textContent = "가져오는 중…";
+      try {
+        const r = await sheetPost({ action: "oldSheet", ...body });
+        draw(r.old, done(r));
+        syncNow().then(afterSync);           // 들어온 예약 받아오기
+      } catch (e) {
+        draw(o, /알 수 없는 요청/.test(e.message) ? "Apps Script가 예전 버전이에요. Code.gs를 붙여 넣고 새 버전으로 배포해 주세요" : e.message);
+      }
+    };
+    const $ = (id) => document.getElementById(id);
+    if ($("old-run")) $("old-run").onclick = () => go($("old-run"), { op: "run" }, (r) => (r.result && r.result.error && r.result.total === undefined ? "" : "✓ 가져왔어요"));
+    if ($("old-off")) $("old-off").onclick = () => { if (confirm("기존 예약표 자동 가져오기를 끌까요? 이미 들어온 예약은 그대로 남아요.")) go($("old-off"), { op: "off" }, () => "껐어요. 이제 예약은 앱 예약표에만 적어 주세요"); };
+    if ($("old-set")) $("old-set").onclick = () => {
+      const url = $("old-url").value.trim();
+      if (!url) return ($box.querySelector(".s-msg").textContent = "주소를 붙여 넣어 주세요");
+      go($("old-set"), { op: "set", url, year: $("old-year").value }, () => "✓ 켰어요");
+    };
+  };
+  sheetPost({ action: "oldSheet", op: "status" })
+    .then((r) => draw(r.old))
+    .catch((e) => { if ($box.isConnected) $box.innerHTML = `<p class="s-sub">${esc(/알 수 없는 요청/.test(e.message) ? "이 기능을 쓰려면 Apps Script에 새 Code.gs를 붙여 넣고 새 버전으로 배포해야 해요" : `⚠ ${e.message}`)}</p>`; });
 }
