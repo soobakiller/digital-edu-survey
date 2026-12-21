@@ -321,6 +321,11 @@ const OLD_MAX_REMOVE = 20;
 const OLD_KIND = '스마트폰|스마트|휴대폰|핸드폰|컴퓨터|디지털|이벤트|교육|예약';
 const WEEKDAY_ = ['일', '월', '화', '수', '목', '금', '토'];
 
+/* 처음 한 번: Apps Script 편집기 위쪽에서 이 함수를 고르고 ▶ 실행 → 권한 허용 (기존 시트를 읽으려면 필요) */
+function 권한_허용하기() {
+  UrlFetchApp.fetch('https://docs.google.com/', { muteHttpExceptions: true });
+  Logger.log('허용됐어요. 이제 앱 ⚙️ 설정에서 기존 예약표 자동 가져오기를 켜세요');
+}
 function oldCfg_() { try { return JSON.parse(prop_('OLD_SHEET') || 'null'); } catch (err) { return null; } }
 function saveOldCfg_(c) { setProp_('OLD_SHEET', JSON.stringify(c)); }
 function kstToday_() { return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'); }
@@ -380,7 +385,12 @@ function runOld_(c) {
   return mirrorOld_(c, parsed);
 }
 function readOldSheet_(id, gid, year) {
-  const res = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=csv&gid=' + gid, { muteHttpExceptions: true, followRedirects: true });
+  let res;
+  try { res = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=csv&gid=' + gid, { muteHttpExceptions: true, followRedirects: true }); }
+  catch (err) {
+    if (/external_request|권한|permission/i.test(String(err))) throw new Error('Apps Script에 다른 시트를 읽을 권한이 아직 없어요. Apps Script 편집기에서 권한_허용하기 를 한 번 실행하고 허용을 눌러 주세요');
+    throw err;
+  }
   const text = res.getContentText('UTF-8');
   if (res.getResponseCode() !== 200 || /^\s*</.test(text)) throw new Error('기존 시트를 못 읽었어요. 기존 시트의 공유가 "링크가 있는 모든 사용자"인지 확인해 주세요');
   const out = parseOldSheet_(Utilities.parseCsv(text), year);
