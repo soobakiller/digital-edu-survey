@@ -766,5 +766,3 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .g-nav .s-btn { flex: 1; min-height: 52px; font-size: 18px; }
 .g-nav .primary { flex: 2; }
 @media (max-width: 560px) { .s-nav button { padding: 9px 7px; } .s-nav .s-help, .s-nav .s-lock { padding: 8px 5px; } }
-.old-on { font-size: 17px; margin: 4px 0; } .old-on a { font-size: 15px; margin-left: 6px; }
-.s-msg.ok { color: #1d7a3f; }
