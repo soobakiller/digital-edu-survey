@@ -296,7 +296,7 @@ function bindNextAsks(redraw) {
   });
 }
 
-/* 사람 이름 표시: "노단임, 김경준님" */
+/* 사람 이름 표시: "김영희, 박철수님" */
 const peopleText = (b) => (b.people || []).length ? b.people.map((p) => p.name).join(", ") + "님" : "";
 function bookingText(b) {
   return [fmtTime(b.time) + (b.end ? `-${fmtTime(b.end)}` : ""), peopleText(b), b.what, b.memo ? `(${b.memo})` : ""].filter(Boolean).join(" ");
@@ -468,7 +468,7 @@ function renderDay(date, editId = null) {
   const canMark = (b) => date <= todayStr() && (b.people || []).length && !b.canceled;
   const noShowNote = (b) => {
     const st = attendanceOf(b);
-    if (st === "in") { const v = visitOfBooking(b); return `<button class="s-link c-more" data-visit="${v.id}">방문 기록 ${v.gender && v.age && v.dong ? "보기" : "— 빠진 칸 적기"}</button>`; }
+    if (st === "in") { const v = visitOfBooking(b); return `<button class="s-link c-more" data-visit="${v.id}">방문 기록 ${v.gender ? "보기" : "— 성별 적기"}</button>`; }
     if (st !== "no") return "";
     const n = Math.max(...b.people.map((p) => noShowStreak(p, b))), gone = autoRemovedOf(b.id).length;
     return `${n > 1 ? `<small class="c-no">연속 ${n}번째 미참</small>` : ""}${gone ? `<small class="c-no">이후 예약 ${gone}건이 자동으로 빠졌어요 <button class="s-link" data-restore="${b.id}">되살리기</button></small>` : ""}`;

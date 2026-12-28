@@ -416,9 +416,6 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .v-dong { font-size: 14px; }
 .v-what { font-size: 14px; }
 .v-note { font-size: 14px; color: var(--sub); white-space: pre-line; }
-.v-form .c-presets button { min-width: 52px; }
-.v-namebox { display: flex; gap: 10px; align-items: center; }
-.v-namebox input { flex: 1; }
 .v-extra { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 15px; white-space: nowrap; }
 .v-extra button { width: 36px; height: 36px; border: 1px solid #c3cad5; border-radius: 8px; background: #fff; font-size: 18px; }
 .v-extra b { min-width: 18px; text-align: center; }
@@ -599,9 +596,6 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .s-resume .s-btn { margin-left: auto; }
 
 /* ---------- 📋 방문 기록: 버튼 하나 + 짧은 양식 ---------- */
-.v-when { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-.v-when label { display: flex; align-items: center; gap: 6px; font-size: 16px; }
-.v-when input { width: auto; }
 .v-q { display: block; font-size: 18px; margin-bottom: 6px; }
 .v-bkpick { background: #eef5ff; border: 1px solid #c9dcf8; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 .v-bkpick small { display: block; color: var(--sub); font-size: 13px; margin-bottom: 6px; }
@@ -611,7 +605,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .v-more > summary::-webkit-details-marker { display: none; }
 .v-more > summary small { margin-left: auto; color: var(--blue); font-size: 14px; }
 .v-more[open] > summary { border-bottom: 1px solid #eef1f5; }
-.v-more > .c-f, .v-more > .v-check { padding: 0 14px; }
+.v-more > .vf-cell, .v-more > .v-check { padding: 0 14px; }
 .v-more > .v-check { display: block; padding-bottom: 12px; }
 .s-nav .ns { display: none; }
 @media (max-width: 560px) { .s-nav .nl { display: none; } .s-nav .ns { display: inline; } }
@@ -655,24 +649,32 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 
 /* ---------- 방문 기록: 빠른 기록 · 오늘 · 이용자 조회 ---------- */
 .vq { background: #fff; border: 1.5px solid #c9dcf8; border-radius: 14px; padding: 16px; margin-bottom: 18px; }
-.vq .v-q { margin-bottom: 8px; }
+.vq .v-q { margin: 0 0 12px; }
 .vq .v-q small { font-size: 14px; font-weight: 400; color: var(--sub); }
-.vq #vn { width: 100%; font-size: 20px; padding: 14px; }
 .vq .c-sugg { margin-top: 8px; }
 .vq .c-sugg button, .vq .c-presets button { min-height: 46px; font-size: 17px; padding: 8px 16px; cursor: pointer; }
-.vq .vq-what button { border-color: #9fc0ef; background: #f3f8ff; color: var(--blue-dark); font-weight: 700; }
-.vq .vq-what button small { font-weight: 400; color: var(--sub); }
-.vq .vq-what button.more { background: #fff; border-color: #c3cad5; color: #46505e; font-weight: 400; }
-.vq-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 10px; font-size: 18px; }
-.vq-who b { font-size: 24px; }
-.vq-who span { color: var(--sub); font-size: 16px; }
-.vq-who .s-link { margin-left: auto; }
-.vq-new { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding: 12px; background: #f7f9fc; border-radius: 10px; }
-.vq .vq-new button { min-height: 40px; font-size: 16px; padding: 6px 12px; }
-.vq-extra { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; color: var(--sub); }
 .vq-saved { background: #eaf7ee; border: 1px solid #a9d8b7; color: #1d5c33; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 16px; }
 .vq-saved .del { color: var(--red); }
-.vq-noname { margin-top: 8px; padding-left: 0; }
+.vf-must { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 14px; }
+.vf-cell { display: block; margin: 0 0 14px; min-width: 0; }
+.vf-must > .vf-cell { margin: 0; }
+.vf-cell > b { display: block; font-size: 16px; margin-bottom: 6px; }
+.vf-cell > b small { font-weight: 400; color: var(--sub); font-size: 14px; }
+.vf-cell > input, .vf-cell > textarea { width: 100%; font: inherit; font-size: 18px; min-height: 48px; }
+.vf-cell > .c-presets + input { margin-top: 8px; }
+.vf-cell > input[type="time"], .vf-cell > input[type="date"] { width: auto; max-width: 100%; }
+.vf-must .c-presets button { min-width: 64px; min-height: 48px; font-size: 18px; }
+.vf-must .v-extra { font-size: 17px; }
+.vf-must .v-extra button { width: 48px; height: 48px; font-size: 22px; cursor: pointer; }
+.vf-must .v-extra b { min-width: 34px; font-size: 24px; }
+@media (max-width: 640px) { .vf-must { gap: 14px 16px; } .vf-must > .vf-cell:first-child { flex: 1 1 100%; } .vf-must .c-presets button { min-width: 54px; } .vf-must .v-extra button { width: 44px; } .vf-must .v-extra { gap: 4px; } }
+.vf-info { margin: 6px 0 0; }
+.vf-info:empty { display: none; }
+.vq .v-more > .vf-cell:first-of-type { padding-top: 12px; }
+.vq-save { min-height: 52px; min-width: 160px; font-size: 19px; }
+@media (max-width: 640px) { #vq-save { position: sticky; bottom: 10px; width: 100%; box-shadow: 0 2px 10px rgba(0,0,0,.2); } }
+.v-short .v-g { flex: 0 0 auto; padding: 2px 10px; font-size: 14px; }
+.v-g.x { background: #eceff3; color: var(--sub); }
 .v-h { font-size: 18px; margin: 18px 2px 8px; }
 .v-h small { font-weight: 400; color: var(--sub); font-size: 14px; margin-left: 4px; }
 .v-none { padding: 18px 0; }

@@ -180,7 +180,7 @@ function renderStats() {
       <div class="t-box t-visitors">
         <h2>📋 오신 분들 <small>방문 ${vis.total}건 · ${vis.people}명 (같이 오신 분 포함)</small></h2>
         ${vis.total ? `<div class="v-sum">
-          <div class="v-card"><small>성별</small>여 <b>${vis.gender["여"] || 0}</b> · 남 <b>${vis.gender["남"] || 0}</b></div>
+          <div class="v-card"><small>성별</small>여 <b>${vis.gender["여"] || 0}</b> · 남 <b>${vis.gender["남"] || 0}</b>${vis.gender["남녀"] ? ` · 섞여서 <b>${vis.gender["남녀"]}</b>` : ""}</div>
           <div class="v-card"><small>많이 온 동네</small>${vis.dong.slice(0, 3).map(([k, n]) => `<div>${esc(k)} <b>${n}</b></div>`).join("")}</div>
           <div class="v-card wide"><small>연령대</small>
             <div class="v-bars">${AGE_GROUPS.map((x) => `<div title="${x} ${vis.age[x] || 0}건"><i style="height:${((vis.age[x] || 0) / maxAge) * 80}%"></i><span>${x.replace("대", "")}</span><em>${vis.age[x] || ""}</em></div>`).join("")}</div></div>
