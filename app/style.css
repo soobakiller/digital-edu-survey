@@ -776,3 +776,13 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .k-code { background: #fff; border: 2px solid var(--blue); border-radius: 10px; padding: 12px 16px; margin: 8px 0; font-size: 16px; }
 .k-code b { display: block; font-size: 38px; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
 .k-code small { color: var(--sub); }
+
+/* 설문 결과: 까닭 한 줄, 그날 할 단계 */
+.week .why { font-size: 16px; color: var(--sub); margin: 2px 0 4px; }
+.week .steps { margin: 4px 0 6px; padding-left: 22px; font-size: 19px; }
+.week .steps li { margin: 2px 0; }
+.week .hw + .mod { margin-top: 14px; }
+.remake { background: #fffbe6; border: 1px solid #f0d98a; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.remake p { margin: 0 0 8px; font-size: 16px; }
+.s-steps { display: block; font-style: normal; font-weight: 400; font-size: 14px; color: var(--sub); }
+@media print { .week .why, .week .steps { font-size: 12px; } .week .hw + .mod { margin-top: 6px; } }

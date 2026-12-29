@@ -118,11 +118,14 @@ function lastVisitOf(student) {
 }
 
 /* ---------- 진행 상황 ---------- */
-/* 한 주차에서 배울 내용 목록: [{ key, title }] */
+/* 한 주차에서 배울 내용 목록: [{ key, title, steps(그날 할 단계 글) }] */
 function weekItems(w, no) {
   if (!w) return [];
   if (w.type === "final") return [{ key: `w${no}:review`, title: "총복습" }, { key: `w${no}:mission`, title: `미션: ${w.mission}` }];
-  return w.modules.map((id) => ({ key: `w${no}:${id}`, title: MODULE_BY_ID[id].title + (w.type === "practice" ? " (다시 연습)" : "") }));
+  return w.modules.map((id) => {
+    const part = (w.parts || {})[id];
+    return { key: `w${no}:${id}`, title: MODULE_BY_ID[id].title + partMark(part) + (w.type === "practice" ? " (다시 연습)" : ""), steps: stepTexts(id, part) };
+  });
 }
 function weekTitle(w, no) { return weekItems(w, no || 1).map((x) => x.title).join(" + "); }
 /* 심화 교육 목록: [{ key, title, ...ADVANCED 항목 }] */

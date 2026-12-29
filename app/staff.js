@@ -174,6 +174,7 @@ function renderStudent(id) {
       <div class="s-next">
         <div class="lbl">다음 수업</div>
         <div class="txt">${p.finished ? `<b>6주 과정 수료</b> · 원하시면 심화 교육` : `<b>${p.current}주차</b> ${next.items.map((x) => esc(x.title)).join(", ")}`}</div>
+        ${next.items.filter((x) => x.steps && x.steps.length).map((x) => `<div class="memo">${next.items.length > 1 ? `<b>${esc(x.title)}</b>: ` : ""}${x.steps.map(esc).join(" → ")}</div>`).join("")}
         ${lastMemo ? `<div class="memo">📝 ${md(lastMemo.date)} ${esc(lastMemo.memo)}</div>` : ""}
         ${booked.length ? `<div class="memo">📅 다음 예약 ${booked.slice(0, 3).map((b) => `<button class="s-link" data-day="${b.date}">${dayLabel(b.date)} ${fmtTime(b.time)}</button>`).join(" ")}</div>` : ""}
       </div>
@@ -225,7 +226,7 @@ function renderSessionForm(id) {
     <div class="s-row">
       <label class="s-item">
         <input type="checkbox" data-k="${x.key}" ${f.on.has(x.key) ? "checked" : ""}>
-        <span>${esc(x.title)}${x.caution ? ` <i class="s-warn">⚠ 선생님 판단</i><em class="s-caution">${esc(x.caution)}</em>` : ""}</span>
+        <span>${esc(x.title)}${x.steps && x.steps.length ? `<em class="s-steps">${x.steps.map(esc).join(" → ")}</em>` : ""}${x.caution ? ` <i class="s-warn">⚠ 선생님 판단</i><em class="s-caution">${esc(x.caution)}</em>` : ""}</span>
         ${before.has(x.key) ? `<small>${md(dateOf[x.key])}</small>` : ""}
       </label>
       <button type="button" class="s-hard ${f.hard.has(x.key) ? "on" : ""}" data-h="${x.key}" title="어려워하셨으면 눌러 주세요">😓<span> 어려워하심</span></button>

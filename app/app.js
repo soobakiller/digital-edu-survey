@@ -53,7 +53,6 @@ function renderSurvey(pre) {
       <h2 class="sv-part">2부 · 지금 할 수 있는 것 <small>어르신 답 그대로 눌러 주세요</small></h2>
       <div class="sv-legend">${ABILITY_KIND_ORDER.map((k) => `<span class="k ${ABILITY_KINDS[k].color}">${esc(ABILITY_KINDS[k].row)}</span>`).join("")}</div>
       ${ABILITY_QUESTIONS.map((q) => qBlock({ ...q, type: "ability" })).join("")}
-      ${checksBlock()}
       <div class="sv-foot" id="foot">${footHtml()}</div>
     </section>`;
   bindSurvey();
@@ -120,18 +119,6 @@ function qBlock(q) {
     </div>`;
 }
 
-function checksBlock() {
-  const checks = PRACTICE_CHECKS.filter((c) => c.questions.some((qid) => !autoKind(Q_BY_ID[qid], survey.answers)));
-  if (!checks.length) return "";
-  const cur = survey.answers.checks || {};
-  return `
-    <h2 class="sv-part">선생님 확인 <small>선택 · 직접 해보시게 하고 결과를 누르면 어르신 답보다 우선 반영돼요</small></h2>
-    ${checks.map((c) => `
-      <div class="sv-q done">
-        <div class="sv-qh"><span class="sv-no">✓</span><span class="sv-text">${esc(c.text)}</span></div>
-        <div class="sv-opts">${CHECK_RESULTS.map((r) => `<button class="chip ${cur[c.id] === r.value ? "on" : ""}" data-c="${c.id}" data-v="${r.value}">${esc(r.label)}</button>`).join("")}</div>
-      </div>`).join("")}`;
-}
 
 /* 아직 안 한 것: [{ id, label }] */
 function surveyMissing() {
@@ -204,11 +191,6 @@ function bindSurvey() {
   };
   const $m = document.getElementById("sv-mission");
   if ($m) $m.oninput = () => { a.Q4 = { pick: null, text: $m.value }; };
-  document.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => {
-    const c = { ...(a.checks || {}) };
-    c[b.dataset.c] = c[b.dataset.c] === b.dataset.v ? undefined : b.dataset.v;   // 다시 누르면 취소
-    a.checks = c; redraw();
-  }));
   bindFoot();
 }
 
@@ -308,7 +290,8 @@ function renderResult(student, opts = {}) {
         <div class="flow">1~5주 배운 것 다시 해보기 15분 → 미션 혼자 해보기 10분 → 다음에 배울 것 안내 5분</div></div></div>`;
     }
     const mods = w.modules.map((id) => MODULE_BY_ID[id]);
-    const opening = no === 1 ? "휴대폰 상태 확인 · 곤란했던 일 먼저 해결 5분" : "지난주 복습 5분";
+    const troubles = (answers.Q3 || []).map((i) => Q_BY_ID.Q3.options[i]).filter((o) => !o.exclusive).map((o) => o.label);
+    const opening = no !== 1 ? "지난주 복습 5분" : troubles.length ? `곤란했던 일 먼저 살펴보기 5분 (${troubles.slice(0, 2).map(esc).join(", ")}${troubles.length > 2 ? " 등" : ""})` : "휴대폰 상태 확인 5분";
     if (w.type === "practice") {
       const m = mods[0];
       return `<div class="week"><div class="wk">${no}주차<small>반복 연습</small></div><div>
@@ -316,10 +299,18 @@ function renderResult(student, opts = {}) {
         <div class="goal">어려웠던 부분을 천천히 반복해서 혼자 할 수 있게 만들어요</div>
         <div class="flow">${opening} → 반복 연습 20분 → 정리·숙제 5분</div></div></div>`;
     }
-    const newMin = mods.reduce((s, m) => s + m.minutes, 0);
+    const partOf = (id) => (w.parts || {})[id];                 // 예전에 만든 시간표에는 없음
+    const newMin = mods.reduce((s, m) => s + (partOf(m.id) ? partOf(m.id).min : m.minutes), 0);
     const extra = SCHEDULE.capacity - newMin;
     return `<div class="week"><div class="wk">${no}주차<small>약 30분</small></div><div>
-      ${mods.map((m) => `<div class="mod">${esc(m.title)}${modTag(m.id)}</div><div class="goal">${esc(m.goal)}</div><div class="hw">🏠 숙제: ${esc(m.homework)}</div>`).join("")}
+      ${mods.map((m) => {
+        const part = partOf(m.id), steps = stepTexts(m.id, part), again = part && part.no > 1;
+        const why = part && !again ? reasonsOf(answers, plan, m.id) : [];      // 까닭은 처음 나올 때만
+        return `<div class="mod">${esc(m.title)}${partMark(part)}${again ? `<span class="tag star">지난번에 이어서 더 자세히</span>` : modTag(m.id)}</div>
+          ${why.length ? `<div class="why">💬 ${why.map(esc).join(" · ")}</div>` : ""}
+          ${steps.length ? `<ul class="steps">${steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="goal">${esc(m.goal)}</div>`}
+          <div class="hw">🏠 숙제: ${esc(homeworkOf(m, part))}</div>`;
+      }).join("")}
       <div class="flow">${opening} → 새로 배우기 ${newMin}분${extra >= 5 ? ` → 혼자 해보기 ${extra}분` : ""} → 정리·숙제 5분</div></div></div>`;
   }).join("");
 
@@ -332,9 +323,12 @@ function renderResult(student, opts = {}) {
     if (w.type === "final") return `<tr class="h-final"><th>${no}주차</th><td><b>🎯 미션</b><br>${esc(w.mission)}</td><td>지금까지 배운 것 다시 해보기</td></tr>`;
     const mods = w.modules.map((id) => MODULE_BY_ID[id]);
     if (w.type === "practice") return `<tr><th>${no}주차</th><td>${mods[0] ? esc(mods[0].title) : "배운 것"} 다시 연습</td><td>어려웠던 것 한 번 더 해보기</td></tr>`;
-    return `<tr><th>${no}주차</th><td>${mods.map((m) => esc(m.title)).join("<br>")}</td><td>${mods.map((m) => esc(m.homework)).join("<br>")}</td></tr>`;
+    return `<tr><th>${no}주차</th><td>${mods.map((m) => esc(m.title) + partMark((w.parts || {})[m.id])).join("<br>")}</td><td>${mods.map((m) => esc(homeworkOf(m, (w.parts || {})[m.id]))).join("<br>")}</td></tr>`;
   }).join("");
 
+  // 예전 방식으로 만든 시간표이고 아직 수업을 시작하지 않았으면, 같은 답으로 다시 만들 수 있음
+  const canRemake = !opts.fresh && !sessionsOf(student.id).length && !Object.keys(student.done || {}).length
+    && !plan.weeks.some((w) => w.parts);
   const who = `${esc(student.name)}${student.birthYear ? ` <span class="muted">(${esc(student.birthYear)}년생)</span>` : ""}`;
   $app.innerHTML = `
     <section class="result staff" data-view="result">
@@ -361,6 +355,7 @@ function renderResult(student, opts = {}) {
       ${plan.gateFailed ? `<p class="goal-line muted">※ 기본 조작부터 차근차근 시작하기 위해 일부 질문은 건너뛰었어요.</p>` : ""}
 
       <h2>6주 교육 시간표</h2>
+      ${canRemake ? `<div class="remake no-print"><p>시간표 만드는 방식이 바뀌었어요. 답은 그대로 두고 시간표만 새로 만들 수 있어요.</p><button class="s-btn primary" id="remake">🔄 시간표 새로 만들기</button></div>` : ""}
       ${weekHtml}
 
       <h2>다음에 배우면 좋은 것</h2>
@@ -391,11 +386,23 @@ function renderResult(student, opts = {}) {
   document.getElementById("print-staff").onclick = () => printAs("print-staff");
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   on("home", () => renderSurvey({}));
+  on("remake", () => {
+    const db = loadDb(), s = db.students.find((x) => x.id === student.id);
+    s.survey = { ...s.survey, plan: buildPlan(s.survey.answers) };
+    s.updatedAt = nowIso(); s.synced = false;
+    saveDb(db);
+    toast("시간표를 새로 만들었어요");
+    renderResult(getStudent(s.id), {});
+    if (sheetEnabled()) syncNow().then(afterSync);
+  });
   on("to-student", () => renderStudent(student.id));
   bindNav();
   on("back", () => renderStudent(student.id));
   window.scrollTo(0, 0);
 }
+
+/* 두 번째 시간의 숙제는 처음부터 끝까지 혼자 해보는 것으로 */
+const homeworkOf = (m, part) => (part && part.no > 1 && m.mission ? `혼자서 처음부터: ${m.mission}` : m.homework);
 
 function printAs(cls) {
   document.body.classList.remove("print-elder", "print-staff");
