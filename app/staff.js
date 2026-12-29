@@ -99,6 +99,7 @@ function renderStaffHome(query = "") {
       </div>
       ${surveyInProgress() ? `<div class="s-resume">📝 작성 중인 설문이 있어요${survey.name ? ` — <b>${esc(survey.name)}</b>` : ""} <button class="s-btn primary" id="resume">이어서 하기</button></div>` : ""}
       ${sheetEnabled() ? `<div class="s-sync">${n ? `시트로 보낼 기록 ${n}건` : "시트와 맞춰져 있어요"} <button class="s-link" id="sync">🔄 동기화</button></div>` : ""}
+      ${kioskNoticeHtml()}
       <div class="s-tabs" id="tabs"></div>
       <div class="s-list" id="list"></div>
     </section>`;
@@ -129,6 +130,7 @@ function renderStaffHome(query = "") {
   draw();
   if (!query) $q.focus();
 
+  bindKioskNotice(() => renderStaffHome($q.value));
   document.getElementById("new").onclick = () => renderSurvey({});
   const $r = document.getElementById("resume");
   if ($r) $r.onclick = () => renderSurvey();
@@ -432,6 +434,8 @@ function renderStaffSettings() {
       <p class="s-msg" id="sync-msg" role="status"></p>
       <p class="s-sub">로그아웃하면 이 기기에서 기록이 지워져요 (시트에는 그대로 있어요). 여럿이 쓰는 기기에서는 꼭 로그아웃해 주세요.</p>
 
+      ${kioskSettingsHtml()}
+
       <h2>공휴일 넣기</h2>
       ${(() => {
         const years = holidayYears();
@@ -474,6 +478,7 @@ function renderStaffSettings() {
     </section>`;
   bindNav();
   bindShow();
+  bindKioskSettings();
   document.getElementById("logout").onclick = lockStaff;
   document.getElementById("sync2").onclick = async (e) => {
     const $m = document.getElementById("sync-msg");

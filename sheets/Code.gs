@@ -34,10 +34,14 @@ const SESSION_HEADERS = ['기록ID', '학생ID', '이름', '수업일', '주차'
 const S_DATA = STUDENT_HEADERS.length - 1;   // 데이터(JSON) 칸 위치 (0부터)
 const BOOKING_HEADERS = ['예약ID', '날짜', '요일', '시간', '끝', '누구', '무슨 교육', '메모', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
 const BLOCK_HEADERS = ['ID', '날짜', '이유', '상태', '수정시각'];
+/* 📱 예약 태블릿이 받는 시간. 바꾸면 새 버전으로 다시 배포해야 함 */
+const KIOSK = { start: '13:30', end: '17:00', minutes: 30, step: 10, perDay: 3 };   // 받는 시간, 한 분에 몇 분, 직접 고를 때 몇 분 단위, 하루 최대 인원(선생님이 넣은 예약 포함)
+
 const VISIT_HEADERS = ['기록ID', '방문일자', '요일', '방문시간', '거주동', '성별', '이름', '연령대', '진행교육', '예약', '특이사항 / 사례', '상태', '수정시각', '데이터(JSON) — 고치지 마세요'];
 
 /* ---------- 앱 → 시트 ----------
  * 로그인 없이 되는 것: status(새 버전인지 확인) · login · setPassword(TOKEN을 아는 사람만)
+ * 예약 태블릿 전용 열쇠(key)로 되는 것: kioskSlots(빈 시간 보기) · kioskBook(예약 넣기) 둘뿐
  * 나머지는 로그인하고 받은 출입증(pass)이 있어야 함 */
 function doPost(e) {
   try {
@@ -46,7 +50,11 @@ function doPost(e) {
     if (action === 'status') return json_({ ok: true, v: API_VERSION, ready: !!prop_('ADMIN_PASSWORD') });
     if (action === 'login') return json_(locked_(() => login_(data)));
     if (action === 'setPassword') return json_(locked_(() => setPassword_(data)));
+    if (action === 'kioskPair') return json_(locked_(() => kioskPair_(data)));
+    if (action === 'kioskSlots') return json_(kioskSlots_(data));
+    if (action === 'kioskBook') return json_(locked_(() => kioskBook_(data)));
     if (!allowed_(data)) return json_(NEED_LOGIN);
+    if (action === 'kioskAdmin') return json_(locked_(() => kioskAdmin_(data)));
     if (action === 'changePassword') return json_(locked_(() => changePassword_(data)));
     if (action === 'pull') return json_(pull_(data.rev));
 
@@ -304,6 +312,138 @@ function readSchedule_(ss) {
       .map((r) => ({ id: r[0], date: r[1], reason: r[2], deleted: r[3] === '풀림', holiday: r[3] === '공휴일', updatedAt: r[4] }));
   }
   return out;
+}
+
+/* ---------- 📱 예약 태블릿 (app/kiosk) ----------
+ * 태블릿은 관리자 비밀번호로 로그인하지 않음. 관리자 페이지에서 만든 연결 번호를 한 번 넣고 전용 열쇠를 받음
+ * 이름·기록은 태블릿으로 보내지 않고 '된다/안 된다'만 알려 줌
+ * 스크립트 속성: KIOSK_CODE(10분짜리 연결 번호) · KIOSK_KEYS(열쇠 확인값) · KIOSK_PAUSED(잠시 멈춤) · KIOSK_IDLE(안 누르면 처음 화면으로 돌아가는 분) */
+const KIOSK_IDLES = [1, 2, 3, 5];
+const KIOSK_CODE_MS = 10 * 60 * 1000;
+const KIOSK_CODE_TRIES = 5;
+const KIOSK_NO_KEY = { ok: false, code: 'kiosk', error: '태블릿 연결이 끊겼어요' };
+
+function kioskKeys_() { return JSON.parse(prop_('KIOSK_KEYS') || '[]'); }
+function kioskIdle_() { return Number(prop_('KIOSK_IDLE')) || 2; }
+function kioskHash_(key) { return sign_(String(key), 'kiosk'); }
+function kioskAllowed_(data) {
+  const h = kioskHash_(data.key || '');
+  return !!data.key && kioskKeys_().some((k) => same_(k.hash, h));
+}
+/* 관리자 페이지 설정 → 예약 태블릿 */
+function kioskAdmin_(data) {
+  const out = {};
+  if (data.op === 'code') {
+    // 짐작하기 어려운 6자리 숫자 (Utilities.getUuid는 안전한 난수)
+    const n = parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 1000000;
+    out.pair = String(n).padStart(6, '0');
+    setProp_('KIOSK_CODE', JSON.stringify({ code: out.pair, until: Date.now() + KIOSK_CODE_MS, fails: 0 }));
+  } else if (data.op === 'unlink') {
+    setProp_('KIOSK_KEYS', '[]');
+    PropertiesService.getScriptProperties().deleteProperty('KIOSK_CODE');
+  } else if (data.op === 'pause') setProp_('KIOSK_PAUSED', '1');
+  else if (data.op === 'resume') setProp_('KIOSK_PAUSED', '');
+  else if (data.op === 'idle' && KIOSK_IDLES.indexOf(Number(data.value)) >= 0) setProp_('KIOSK_IDLE', String(Number(data.value)));
+  return Object.assign(out, { ok: true, paused: !!prop_('KIOSK_PAUSED'), idle: kioskIdle_(), idles: KIOSK_IDLES, linked: kioskKeys_().map((k) => k.at), rule: KIOSK });
+}
+/* 연결 번호 → 전용 열쇠. 번호는 한 번만, 10분 동안, 5번 틀리면 없어짐 */
+function kioskPair_(data) {
+  const c = JSON.parse(prop_('KIOSK_CODE') || 'null');
+  if (!c || c.until < Date.now()) return { ok: false, code: 'pair', error: '연결 번호가 없거나 시간이 지났어요. 관리자 페이지에서 새로 만들어 주세요' };
+  if (!same_(String(data.pair || ''), c.code)) {
+    c.fails++;
+    if (c.fails >= KIOSK_CODE_TRIES) PropertiesService.getScriptProperties().deleteProperty('KIOSK_CODE');
+    else setProp_('KIOSK_CODE', JSON.stringify(c));
+    return { ok: false, code: 'pair', error: '연결 번호가 달라요' };
+  }
+  PropertiesService.getScriptProperties().deleteProperty('KIOSK_CODE');
+  const key = Utilities.getUuid() + Utilities.getUuid();
+  setProp_('KIOSK_KEYS', JSON.stringify(kioskKeys_().concat([{ hash: kioskHash_(key), at: new Date().toISOString() }])));
+  return { ok: true, key: key };
+}
+
+function minutes_(t) { const p = String(t).split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+function hhmm_(n) { return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'); }
+/* 시작할 수 있는 시간 모두 (10분 단위). 태블릿은 30분 단위를 먼저 보여 주고, 나머지는 '시간 직접 고르기'에서 보여 줌 */
+function kioskTimes_() {
+  const out = [];
+  for (let m = minutes_(KIOSK.start); m + KIOSK.minutes <= minutes_(KIOSK.end); m += KIOSK.step) out.push(hhmm_(m));
+  return out;
+}
+function kioskNow_() {
+  const p = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm').split(' ');
+  return { date: p[0], time: p[1] };
+}
+/* "YYYY-MM-DD"가 진짜 있는 날이면 Date(UTC), 아니면 null */
+function kioskDate_(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return null;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s ? d : null;
+}
+function kioskActive_(schedule, date) {
+  return schedule.bookings.filter((b) => b.date === date && !b.deleted && !b.canceled);
+}
+/* 그날 사정: { closed: true } 쉬는 날 · { full: true } 다 참 · { times: { '13:30': 'open' | 'busy' | 'past' } }
+ * 고정 공휴일은 태블릿 화면(holidays.js)에서 막음 */
+function kioskDay_(schedule, date, now) {
+  const d = kioskDate_(date), wd = d ? d.getUTCDay() : 0;
+  if (!d || wd === 0 || wd === 6 || date < now.date) return { closed: true };
+  if (schedule.blocks.some((b) => b.date === date && !b.deleted)) return { closed: true };
+  const list = kioskActive_(schedule, date);
+  if (list.reduce((n, b) => n + Math.max(1, (b.people || []).length), 0) >= KIOSK.perDay) return { full: true };
+  // 끝나는 시간이 없는 예약은 한 타임으로 보고, 조금이라도 겹치면 막음
+  const busy = list.filter((b) => b.time).map((b) => {
+    const from = minutes_(b.time), to = b.end ? minutes_(b.end) : 0;
+    return [from, to > from ? to : from + KIOSK.minutes];
+  });
+  const times = {};
+  kioskTimes_().forEach((t) => {
+    const m = minutes_(t);
+    times[t] = date === now.date && t <= now.time ? 'past' : busy.some((r) => r[0] < m + KIOSK.minutes && m < r[1]) ? 'busy' : 'open';
+  });
+  return { times: times };
+}
+function kioskSlots_(data) {
+  if (!kioskAllowed_(data)) return KIOSK_NO_KEY;
+  if (prop_('KIOSK_PAUSED')) return { ok: true, paused: true };
+  const from = kioskDate_(data.from), n = Math.min(Math.max(Number(data.days) || 1, 1), 42);
+  if (!from) return { ok: false, error: '날짜가 이상해요' };
+  const schedule = readSchedule_(SpreadsheetApp.getActiveSpreadsheet()), now = kioskNow_(), days = {};
+  for (let i = 0; i < n; i++) {
+    const d = new Date(from.getTime() + i * DAY_MS).toISOString().slice(0, 10);
+    days[d] = kioskDay_(schedule, d, now);
+  }
+  return { ok: true, today: now.date, minutes: KIOSK.minutes, idle: kioskIdle_(), days: days };
+}
+/* 예약 넣기 (locked_ 안에서 부름 → 두 대가 동시에 눌러도 한 건씩) */
+function kioskBook_(data) {
+  if (!kioskAllowed_(data)) return KIOSK_NO_KEY;
+  if (prop_('KIOSK_PAUSED')) return { ok: false, code: 'paused', error: '지금은 태블릿 예약을 쉬고 있어요' };
+  const name = String(data.name || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const gender = data.gender === '여' || data.gender === '남' ? data.gender : '';
+  const id = String(data.id || ''), date = String(data.date || ''), time = String(data.time || '');
+  if (!/^[가-힣a-zA-Z ]{2,20}$/.test(name)) return { ok: false, code: 'name', error: '성함을 다시 적어 주세요' };
+  if (!/^k_[a-z0-9]{8,40}$/.test(id) || !gender || !kioskDate_(date)) return { ok: false, error: '예약 내용이 이상해요. 처음부터 다시 해 주세요' };
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const schedule = readSchedule_(ss);
+  // 답을 못 받아서 다시 보낸 것이면 새로 만들지 않음
+  const had = schedule.bookings.find((b) => b.id === id && !b.deleted);
+  if (had) return { ok: true, date: had.date, time: had.time };
+  const nameKey = (s) => String(s || '').replace(/\s/g, '');
+  if (kioskActive_(schedule, date).some((b) => (b.people || []).some((p) => nameKey(p.name) === nameKey(name)))) {
+    return { ok: false, code: 'dup', error: '그날은 같은 성함으로 된 예약이 이미 있어요' };
+  }
+  const day = kioskDay_(schedule, date, kioskNow_());
+  if (!day.times || day.times[time] !== 'open') return { ok: false, code: 'taken', error: '방금 다른 분이 예약하셨어요' };
+  const at = new Date().toISOString();
+  saveSchedule_(ss, { bookings: [{
+    id: id, date: date, time: time, end: hhmm_(minutes_(time) + KIOSK.minutes), people: [{ name: name }], what: '태블릿 예약', memo: '', canceled: false,
+    source: 'kiosk', gender: gender, createdAt: at, updatedAt: at,
+    display: { weekday: '일월화수목금토'[kioskDate_(date).getUTCDay()], people: name },
+  }] });
+  SpreadsheetApp.flush();
+  setProp_('REV', Utilities.getUuid());
+  return { ok: true, date: date, time: time };
 }
 
 /* ---------- 방문 기록 ---------- */

@@ -5,8 +5,9 @@
  */
 const CACHE = "survey-app-v17";
 const FILES = [
-  "./", "./index.html", "./style.css", "./config.js", "./data.js", "./curriculum.js", "./planner.js", "./store.js", "./sample.js", "./schedule.js", "./visits.js", "./stats.js", "./guide.js", "./login.js", "./app.js", "./staff.js",
+  "./", "./index.html", "./style.css", "./config.js", "./data.js", "./curriculum.js", "./planner.js", "./store.js", "./sample.js", "./holidays.js", "./schedule.js", "./kiosk-admin.js", "./visits.js", "./stats.js", "./guide.js", "./login.js", "./app.js", "./staff.js",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png",
+  "./kiosk/", "./kiosk/index.html", "./kiosk/kiosk.css", "./kiosk/kiosk.js", "./kiosk/manifest.webmanifest",
 ];
 
 self.addEventListener("install", (e) => {
@@ -32,6 +33,6 @@ self.addEventListener("fetch", (e) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
       })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("./index.html")))
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match(new URL(req.url).pathname.includes("/kiosk/") ? "./kiosk/index.html" : "./index.html")))
   );
 });

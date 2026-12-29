@@ -768,3 +768,11 @@ textarea:focus, input:focus { outline: none; border-color: var(--blue); }
 .g-nav .s-btn { flex: 1; min-height: 52px; font-size: 18px; }
 .g-nav .primary { flex: 2; }
 @media (max-width: 560px) { .s-nav button { padding: 9px 7px; } .s-nav .s-help, .s-nav .s-lock { padding: 8px 5px; } }
+
+/* ---------- 📱 예약 태블릿 (관리자 쪽) ---------- */
+.c-tag.kiosk { background: #2f6f8f; }
+.k-new { background: #e8f0fd; border-color: #9dbce8; }
+.k-new > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; flex: 1 1 220px; }
+.k-code { background: #fff; border: 2px solid var(--blue); border-radius: 10px; padding: 12px 16px; margin: 8px 0; font-size: 16px; }
+.k-code b { display: block; font-size: 38px; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
+.k-code small { color: var(--sub); }

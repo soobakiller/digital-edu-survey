@@ -72,14 +72,14 @@ function visitorSuggestions(q) {
   return [...st, ...past].slice(0, 8);
 }
 /* 예약의 교육 종류 → 방문 기록의 진행 내용 */
-const whatOfBooking = (w) => (w === "기초교육" ? "휴대폰 교육(기초)" : w === "심화교육" ? "휴대폰 교육(심화)" : w || "");
+const whatOfBooking = (w) => (w === "기초교육" ? "휴대폰 교육(기초)" : w === "심화교육" ? "휴대폰 교육(심화)" : w === KIOSK_WHAT ? "" : w || "");   // 태블릿 예약은 무슨 교육인지 아직 모름
 
 /* 예약 한 건 → 방문 기록 (이름·시간·연령대·예약, 다시 오신 분이면 성별·동네까지) */
 function visitFromBooking(b) {
   const names = b.people.map((p) => p.name).join(", ");
   const st = b.people.length === 1 && b.people[0].studentId && getStudent(b.people[0].studentId);
   const prev = lastVisitByName(names);
-  const v = { date: b.date, time: b.time, name: names, extra: 0, gender: prev ? prev.gender || "" : "",
+  const v = { date: b.date, time: b.time, name: names, extra: 0, gender: (b.people.length === 1 && b.gender) || (prev ? prev.gender || "" : ""),
     age: (st && st.birthYear ? ageOfYear(st.birthYear) : "") || (prev ? prev.age || "" : ""),
     dong: prev ? prev.dong || "" : "", what: whatOfBooking(b.what), reserved: true, bookingId: b.id, note: "" };
   if (st) v.studentId = st.id;

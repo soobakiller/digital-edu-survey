@@ -6,7 +6,7 @@
  *
  * 저장: { bookings: [...], blocks: [...] }
  *  예약   : { id, date, time "14:30", end "", people: [{ name, studentId? }], what, memo, canceled, seriesId?,
- *            noShow?, noShowCut?, autoRemovedBy?, removedPeople?, updatedAt, synced, deleted?, test? }
+ *            noShow?, noShowCut?, autoRemovedBy?, removedPeople?, source? "kiosk"(태블릿 예약), gender?, seen?, updatedAt, synced, deleted?, test? }
  *  막은 날: { id "blk_YYYY-MM-DD", date, reason, updatedAt, synced, deleted?, test? }
  *  지우기는 deleted 표시로 남겨 둠 → 다른 기기에도 '지워졌다'가 전달됨
  * ========================================================= */
@@ -15,22 +15,6 @@ const SCHED_KEY = "digital_edu_schedule_v1";
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 /* 무슨 교육: 기초교육 / 심화교육 / 기타(직접 적기) */
 const WHAT_PRESETS = ["기초교육", "심화교육", "기타"];
-
-/* 날짜가 바뀌지 않는 공휴일 (노동절·제헌절은 2026년부터 관공서 공휴일) */
-const FIXED_HOLIDAYS = { "01-01": "신정", "03-01": "삼일절", "05-01": "노동절", "05-05": "어린이날", "06-06": "현충일", "07-17": "제헌절", "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "크리스마스" };
-/* 해마다 날짜가 바뀌는 공휴일·대체공휴일·선거일
- * 2027년: 우주항공청 2027년 월력요항 (2026.6 발표) 기준
- * 2028년: 월력요항 발표 전 예상 날짜 — 2027년 6월쯤 발표되면 한 번 맞춰 보세요
- * 다른 해는 앱의 ⚙️ 설정 → '공휴일 넣기'로 넣으면 돼요 (코드를 고칠 필요 없음, 시트로 모든 기기에 공유) */
-const DATED_HOLIDAYS = {
-  "2027-02-06": "설 연휴", "2027-02-07": "설날", "2027-02-08": "설 연휴", "2027-02-09": "대체공휴일 (설날)",
-  "2027-05-03": "대체공휴일 (노동절)", "2027-05-13": "부처님오신날", "2027-07-19": "대체공휴일 (제헌절)",
-  "2027-08-16": "대체공휴일 (광복절)", "2027-09-14": "추석 연휴", "2027-09-15": "추석", "2027-09-16": "추석 연휴",
-  "2027-10-04": "대체공휴일 (개천절)", "2027-10-11": "대체공휴일 (한글날)", "2027-12-27": "대체공휴일 (크리스마스)",
-  "2028-01-26": "설 연휴", "2028-01-27": "설날", "2028-01-28": "설 연휴", "2028-04-12": "국회의원 선거",
-  "2028-05-02": "부처님오신날", "2028-10-02": "추석 연휴", "2028-10-03": "추석 · 개천절", "2028-10-04": "추석 연휴",
-  "2028-10-05": "대체공휴일 (개천절)",
-};
 
 /* ---------- 저장 ---------- */
 function loadSched() {
@@ -433,6 +417,7 @@ function renderSchedule() {
         </div>
         <button class="s-btn primary" id="add-today">＋ 오늘 예약</button>
       </div>
+      ${kioskNoticeHtml()}
       <input id="sq" type="search" autocomplete="off" placeholder="🔍 이름으로 예약 찾기" value="${esc(schedQuery)}">
       <div id="cal-body">${body()}</div>
       <p class="s-sub s-hint">날짜를 누르면 예약을 넣거나 고치고, 오셨는지 <b>참석 / 미참</b>을 누를 수 있어요 (✓ 참석 · ✗ 미참). 행사·휴무 날은 날짜를 눌러 <b>🚫 이 날 막기</b>를 하면 빨갛게 표시되고 예약을 받지 않아요.</p>
@@ -446,6 +431,7 @@ function renderSchedule() {
   if ($t) $t.onclick = () => { schedMonth = today.slice(0, 7); renderSchedule(); };
   document.getElementById("add-today").onclick = () => renderDay(today);
   bindDays();
+  bindKioskNotice(renderSchedule);
   const $q = document.getElementById("sq");
   $q.oninput = () => { schedQuery = $q.value; document.getElementById("cal-body").innerHTML = body(); bindDays(); };
 }
@@ -503,6 +489,7 @@ function renderDay(date, editId = null) {
             <span class="t">${fmtTime(b.time)}${b.end ? `<small>~${fmtTime(b.end)}</small>` : ""}</span>
             <span class="w">
               ${(b.people || []).map((p) => p.studentId && getStudent(p.studentId) ? `<button class="s-link nm" data-stu="${p.studentId}">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`).join(", ")}${(b.people || []).length ? "님 " : ""}${esc(b.what || "")}
+              ${isKiosk(b) ? `<i class="c-tag kiosk">📱 태블릿${b.gender ? ` · ${esc(b.gender)}` : ""}</i>` : ""}
               ${b.memo ? `<small>${esc(b.memo)}</small>` : ""}
               ${b.canceled ? `<i class="c-tag">취소</i>` : ""}
               ${noShowNote(b)}${nextNote(b)}
